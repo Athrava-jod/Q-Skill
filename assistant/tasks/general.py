@@ -23,9 +23,9 @@ def get_help_text(assistant_name: str = "Nova") -> str:
     """Return a summary of supported voice commands."""
     return (
         f"I am {assistant_name}, your voice personal assistant. "
-        "You can ask me to set, list, or cancel reminders—for example, "
-        "'remind me to call mom in 15 minutes' or 'list my reminders'. "
-        "You can check the weather, like 'what's the weather in Tokyo'. "
-        "You can listen to the news, like 'read the news' or 'tech news'. "
-        "You can also ask for the current time, today's date, or say 'goodbye' to exit."
+        "I can set one-time or recurring reminders, snooze alerts, and run countdown timers. "
+        "I can check current weather and 5-day forecasts, read news headlines by category or topic, "
+        "manage notes and shopping lists, do math and unit or currency conversions, look up Wikipedia, "
+        "and control desktop apps, web search, media playback, or system status. "
+        "You can also chain commands like 'check the weather in Tokyo and set a 5 minute timer'."
     )
