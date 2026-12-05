@@ -1,7 +1,9 @@
-"""Speech recognition (STT) and text-to-speech (TTS) integrations."""
+"""Speech recognition (Google + offline Whisper), neural/offline TTS, and audio chimes."""
 
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
 import queue
 import re
@@ -10,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
 import pyttsx3
 import sounddevice as sd
 import speech_recognition as sr
@@ -19,6 +22,33 @@ logger = logging.getLogger(__name__)
 
 class SpeechError(RuntimeError):
     """Raised when speech capture, recognition, or synthesis fails."""
+
+
+def play_chime(kind: str = "wake", enabled: bool = True) -> None:
+    """Play a subtle non-blocking sine-wave earcon chime via sounddevice."""
+    if not enabled:
+        return
+    tones = {
+        "wake": [(587.33, 0.08), (880.0, 0.11)],
+        "ready": [(659.25, 0.08)],
+        "done": [(783.99, 0.07), (523.25, 0.09)],
+        "alert": [(880.0, 0.10), (1046.5, 0.12), (880.0, 0.10)],
+    }
+    seq = tones.get(kind, tones["wake"])
+    sample_rate = 22050
+    chunks: list[np.ndarray] = []
+    for freq, dur in seq:
+        t = np.linspace(0.0, dur, int(sample_rate * dur), endpoint=False, dtype=np.float32)
+        fade = max(1, int(sample_rate * 0.015))
+        env = np.ones_like(t)
+        env[:fade] = np.linspace(0.0, 1.0, fade)
+        env[-fade:] = np.linspace(1.0, 0.0, fade)
+        chunks.append(0.18 * np.sin(2.0 * np.pi * freq * t) * env)
+    wave_data = np.concatenate(chunks)
+    try:
+        sd.play(wave_data, samplerate=sample_rate, blocking=False)
+    except Exception as exc:
+        logger.debug("Skipping audio chime (%s): %s", kind, exc)
 
 
 class _SoundDeviceStream:
@@ -82,26 +112,37 @@ class _SpeechJob:
 
 
 class Speaker:
-    """Thread-safe text-to-speech engine powered by pyttsx3."""
+    """Thread-safe, interruptible TTS engine supporting pyttsx3 and Edge neural voices."""
 
     def __init__(
         self,
         enabled: bool = True,
+        backend: str = "pyttsx3",
         rate: int = 180,
         volume: float = 1.0,
         voice_index: int | None = None,
+        edge_voice: str = "en-US-AriaNeural",
         output_fn: Callable[[str], None] | None = None,
     ) -> None:
         self.enabled = enabled
+        self.backend = backend.lower() if backend.lower() in {"pyttsx3", "edge"} else "pyttsx3"
         self.rate = rate
         self.volume = volume
         self.voice_index = voice_index
+        self.edge_voice = edge_voice
         self.output_fn = output_fn or (lambda msg: print(f"Assistant: {msg}"))
 
         self._queue: queue.Queue[_SpeechJob | None] = queue.Queue()
         self._worker: threading.Thread | None = None
         self._started = False
         self._start_lock = threading.Lock()
+        self._speaking = False
+        self._interrupt_event = threading.Event()
+        self._engine: pyttsx3.Engine | None = None
+
+    @property
+    def is_speaking(self) -> bool:
+        return self._speaking
 
     def _ensure_worker(self) -> None:
         if not self.enabled or self._started:
@@ -117,9 +158,8 @@ class Speaker:
             self._worker.start()
             self._started = True
 
-    def _init_engine(self) -> pyttsx3.Engine | None:
+    def _init_pyttsx3(self) -> pyttsx3.Engine | None:
         try:
-            # Windows SAPI5 uses COM; ensure COM is initialized on this worker thread.
             try:
                 import pythoncom  # type: ignore
 
@@ -136,11 +176,57 @@ class Speaker:
                     engine.setProperty("voice", voices[self.voice_index].id)
             return engine
         except Exception as exc:
-            logger.warning("TTS engine initialization failed (%s); falling back to text.", exc)
+            logger.warning("pyttsx3 initialization failed (%s); falling back to text.", exc)
             return None
 
+    def _speak_edge(self, text: str) -> bool:
+        """Synthesize neural TTS via edge-tts and play via sounddevice."""
+        try:
+            import av
+            import edge_tts
+
+            async def _fetch_mp3() -> bytes:
+                communicate = edge_tts.Communicate(text, self.edge_voice)
+                buf = bytearray()
+                async for chunk in communicate.stream():
+                    if self._interrupt_event.is_set():
+                        break
+                    if chunk["type"] == "audio":
+                        buf.extend(chunk["data"])
+                return bytes(buf)
+
+            mp3_bytes = asyncio.run(_fetch_mp3())
+            if not mp3_bytes or self._interrupt_event.is_set():
+                return True
+
+            container = av.open(io.BytesIO(mp3_bytes), format="mp3")
+            frames: list[np.ndarray] = []
+            sample_rate = 24000
+            for frame in container.decode(audio=0):
+                sample_rate = frame.sample_rate
+                arr = frame.to_ndarray()
+                # Ensure (samples, channels) float32
+                if arr.ndim == 2:
+                    arr = arr.T
+                if arr.dtype != np.float32:
+                    arr = arr.astype(np.float32) / max(1.0, float(np.iinfo(arr.dtype).max))
+                frames.append(arr)
+            if not frames:
+                return False
+
+            pcm = np.concatenate(frames, axis=0) * max(0.0, min(1.0, self.volume))
+            sd.play(pcm, samplerate=sample_rate, blocking=False)
+            while sd.get_stream().active:
+                if self._interrupt_event.wait(0.05):
+                    sd.stop()
+                    break
+            return True
+        except Exception as exc:
+            logger.debug("Edge TTS failed (%s); falling back to pyttsx3.", exc)
+            return False
+
     def _run_worker(self) -> None:
-        engine = self._init_engine()
+        self._engine = self._init_pyttsx3()
         try:
             while True:
                 job = self._queue.get()
@@ -148,21 +234,29 @@ class Speaker:
                     self._queue.task_done()
                     break
                 try:
-                    if engine is not None and job.text.strip():
-                        engine.say(job.text)
-                        engine.runAndWait()
+                    if not job.text.strip() or self._interrupt_event.is_set():
+                        continue
+                    self._speaking = True
+                    spoke = False
+                    if self.backend == "edge":
+                        spoke = self._speak_edge(job.text)
+                    if not spoke and self._engine is not None and not self._interrupt_event.is_set():
+                        self._engine.say(job.text)
+                        self._engine.runAndWait()
                 except Exception as exc:
                     logger.warning("TTS playback error: %s", exc)
                 finally:
+                    self._speaking = False
                     if job.done_event is not None:
                         job.done_event.set()
                     self._queue.task_done()
         finally:
-            if engine is not None:
+            if self._engine is not None:
                 try:
-                    engine.stop()
+                    self._engine.stop()
                 except Exception:
                     pass
+                self._engine = None
             try:
                 import pythoncom  # type: ignore
 
@@ -180,16 +274,39 @@ class Speaker:
         if not self.enabled:
             return
 
+        self._interrupt_event.clear()
         self._ensure_worker()
         done_event = threading.Event() if block else None
         self._queue.put(_SpeechJob(text=clean_text, done_event=done_event))
         if done_event is not None:
             done_event.wait()
 
+    def interrupt(self) -> None:
+        """Stop active playback immediately and clear queued utterances."""
+        self._interrupt_event.set()
+        try:
+            sd.stop()
+        except Exception:
+            pass
+        if self._engine is not None:
+            try:
+                self._engine.stop()
+            except Exception:
+                pass
+        while True:
+            try:
+                item = self._queue.get_nowait()
+                if item is not None and item.done_event is not None:
+                    item.done_event.set()
+                self._queue.task_done()
+            except queue.Empty:
+                break
+
     def stop(self) -> None:
         """Shut down the TTS background worker cleanly."""
         if not self._started:
             return
+        self.interrupt()
         self._queue.put(None)
         if self._worker is not None:
             self._worker.join(timeout=3.0)
@@ -197,7 +314,7 @@ class Speaker:
 
     @staticmethod
     def list_voices() -> list[tuple[int, str]]:
-        """Return available TTS voices as (index, name) pairs."""
+        """Return available pyttsx3 TTS voices as (index, name) pairs."""
         try:
             engine = pyttsx3.init()
             voices = engine.getProperty("voices") or []
@@ -208,7 +325,7 @@ class Speaker:
 
 
 class Listener:
-    """Speech recognition wrapper supporting microphone and audio-file input."""
+    """Speech recognition wrapper supporting Google Web Speech and local faster-whisper."""
 
     def __init__(
         self,
@@ -217,6 +334,8 @@ class Listener:
         timeout: float = 5.0,
         phrase_time_limit: float = 8.0,
         ambient_duration: float = 0.5,
+        stt_backend: str = "google",
+        whisper_model: str = "base.en",
         recognizer: sr.Recognizer | None = None,
     ) -> None:
         self.device_index = device_index
@@ -224,10 +343,18 @@ class Listener:
         self.timeout = timeout
         self.phrase_time_limit = phrase_time_limit
         self.ambient_duration = ambient_duration
+        self.stt_backend = (
+            stt_backend.lower()
+            if stt_backend.lower() in {"google", "whisper", "auto"}
+            else "google"
+        )
+        self.whisper_model_name = whisper_model
         self.recognizer = recognizer or sr.Recognizer()
         self.recognizer.dynamic_energy_threshold = True
         self.recognizer.pause_threshold = 0.8
         self._calibrated = False
+        self._whisper_model = None
+        self._whisper_lock = threading.Lock()
 
     def _create_mic(self) -> sr.AudioSource:
         try:
@@ -235,16 +362,59 @@ class Listener:
         except Exception:
             return sr.Microphone(device_index=self.device_index)
 
-    def _recognize_audio(self, audio: sr.AudioData) -> str | None:
+    def _get_whisper_model(self):
+        if self._whisper_model is not None:
+            return self._whisper_model
+        with self._whisper_lock:
+            if self._whisper_model is not None:
+                return self._whisper_model
+            from faster_whisper import WhisperModel
+
+            self._whisper_model = WhisperModel(
+                self.whisper_model_name,
+                device="cpu",
+                compute_type="int8",
+            )
+            return self._whisper_model
+
+    def _recognize_whisper(self, audio: sr.AudioData) -> str | None:
+        raw_pcm = audio.get_raw_data(convert_rate=16000, convert_width=2)
+        samples = np.frombuffer(raw_pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        if samples.size == 0:
+            return None
+        model = self._get_whisper_model()
+        lang_code = self.language.split("-")[0] if self.language else None
+        segments, _ = model.transcribe(samples, language=lang_code, beam_size=1)
+        text = " ".join(seg.text.strip() for seg in segments).strip()
+        return text or None
+
+    def _recognize_google(self, audio: sr.AudioData) -> str | None:
         try:
             text = self.recognizer.recognize_google(audio, language=self.language)
             return text.strip() if text else None
         except sr.UnknownValueError:
             return None
         except sr.RequestError as exc:
-            raise SpeechError(
-                f"Speech recognition service error: {exc}"
-            ) from exc
+            raise SpeechError(f"Speech recognition service error: {exc}") from exc
+
+    def _recognize_audio(self, audio: sr.AudioData) -> str | None:
+        if self.stt_backend == "whisper":
+            try:
+                return self._recognize_whisper(audio)
+            except Exception as exc:
+                raise SpeechError(f"Offline Whisper transcription failed: {exc}") from exc
+
+        if self.stt_backend == "auto":
+            try:
+                return self._recognize_google(audio)
+            except SpeechError:
+                logger.info("Google STT unavailable; falling back to local Whisper.")
+                try:
+                    return self._recognize_whisper(audio)
+                except Exception as exc:
+                    raise SpeechError(f"All STT backends failed: {exc}") from exc
+
+        return self._recognize_google(audio)
 
     def listen_once(
         self,
@@ -276,7 +446,7 @@ class Listener:
         return self._recognize_audio(audio)
 
     def recognize_audio_file(self, wav_path: str | Path) -> str | None:
-        """Transcribe a WAV/AIFF/FLAC audio file using SpeechRecognition."""
+        """Transcribe a WAV/AIFF/FLAC audio file."""
         path = Path(wav_path)
         if not path.exists():
             raise FileNotFoundError(f"Audio file not found: {path}")
@@ -299,18 +469,11 @@ def extract_wake_command(
     text: str,
     wake_words: tuple[str, ...] | list[str],
 ) -> tuple[bool, str]:
-    """Detect whether text contains a wake word and return (matched, remainder).
-
-    Examples:
-        "Hey Nova, what's the weather?" -> (True, "what's the weather?")
-        "Nova" -> (True, "")
-        "what time is it" -> (False, "")
-    """
+    """Detect whether text contains a wake word and return (matched, remainder)."""
     normalized = text.strip()
     if not normalized:
         return False, ""
 
-    # Sort longest-first so "hey nova" matches before "nova".
     sorted_words = sorted((w.strip() for w in wake_words if w.strip()), key=len, reverse=True)
     for wake in sorted_words:
         pattern = re.compile(
