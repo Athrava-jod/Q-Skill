@@ -75,7 +75,7 @@ class WeatherReport:
         ]
         if self.high is not None and self.low is not None:
             parts.append(
-                f"Today's high is {round(self.high)} and the low is {round(self.low)} {self.short_unit}."
+                f"Today's high is {round(self.high)} and the low is {round(self.low)} degrees."
             )
         return " ".join(parts)
 
