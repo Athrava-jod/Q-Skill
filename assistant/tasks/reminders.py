@@ -1,4 +1,4 @@
-"""Persistent reminders with natural-language scheduling and background notifications."""
+"""Persistent reminders with natural-language scheduling, recurrence, snooze, and background notifications."""
 
 from __future__ import annotations
 
@@ -40,6 +40,8 @@ _UNIT_SECONDS = {
     "days": 86400,
 }
 
+VALID_RECURRENCES = {"hourly", "daily", "weekdays", "weekly"}
+
 
 @dataclass
 class Reminder:
@@ -51,6 +53,7 @@ class Reminder:
     created_at: str  # ISO-8601 timestamp
     completed: bool = False
     notified: bool = False
+    recurrence: str | None = None
 
     @property
     def remind_at_dt(self) -> datetime:
@@ -58,7 +61,26 @@ class Reminder:
 
     def format_time(self) -> str:
         dt = self.remind_at_dt.astimezone()
-        return dt.strftime("%I:%M %p on %b %d, %Y").lstrip("0")
+        base = dt.strftime("%I:%M %p on %b %d, %Y").lstrip("0")
+        if self.recurrence:
+            return f"{base} ({self.recurrence})"
+        return base
+
+
+def _next_occurrence(current_dt: datetime, recurrence: str) -> datetime | None:
+    rec = recurrence.lower().strip()
+    if rec == "hourly":
+        return current_dt + timedelta(hours=1)
+    if rec == "daily":
+        return current_dt + timedelta(days=1)
+    if rec == "weekly":
+        return current_dt + timedelta(weeks=1)
+    if rec == "weekdays":
+        nxt = current_dt + timedelta(days=1)
+        while nxt.weekday() >= 5:  # 5=Saturday, 6=Sunday
+            nxt += timedelta(days=1)
+        return nxt
+    return None
 
 
 def parse_reminder_time(
@@ -66,7 +88,7 @@ def parse_reminder_time(
     now: datetime | None = None,
 ) -> datetime | None:
     """Parse a natural-language date/time string into a timezone-aware datetime."""
-    cleaned = re.sub(r"^(?:for|at|on)\s+", "", time_expr.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"^(?:for|at|on|every\s+day\s+at|daily\s+at|every\s+weekday\s+at|weekdays\s+at|every\s+week\s+at|weekly\s+at)\s+", "", time_expr.strip(), flags=re.IGNORECASE)
     if not cleaned:
         return None
 
@@ -74,7 +96,6 @@ def parse_reminder_time(
     if ref_now.tzinfo is None:
         ref_now = ref_now.astimezone()
 
-    # Fast deterministic path for relative durations like "in 10 minutes", "in half an hour".
     rel_match = _RELATIVE_DURATION_RE.match(cleaned)
     if rel_match:
         raw_amount = rel_match.group("amount").lower()
@@ -104,7 +125,6 @@ def parse_reminder_time(
     else:
         parsed = parsed.astimezone(ref_now.tzinfo)
 
-    # If the user said e.g. "at 8 am" and that time already passed today, bump to tomorrow.
     if parsed <= ref_now and not any(
         kw in cleaned.lower() for kw in ("yesterday", "last ", "ago")
     ):
@@ -115,12 +135,13 @@ def parse_reminder_time(
 
 
 class ReminderManager:
-    """Thread-safe JSON-backed manager for creating, listing, and firing reminders."""
+    """Thread-safe JSON-backed manager for creating, listing, snoozing, and firing reminders."""
 
     def __init__(self, storage_path: str | Path = "data/reminders.json") -> None:
         self.storage_path = Path(storage_path)
         self._lock = threading.RLock()
         self._reminders: list[Reminder] = []
+        self.last_fired: Reminder | None = None
         self._load()
 
     def _load(self) -> None:
@@ -148,11 +169,16 @@ class ReminderManager:
         text: str,
         remind_at: datetime,
         now: datetime | None = None,
+        recurrence: str | None = None,
     ) -> Reminder:
-        """Create and persist a new reminder."""
+        """Create and persist a new reminder (optionally recurring)."""
         clean_text = text.strip()
         if not clean_text:
             raise ValueError("Reminder description cannot be empty.")
+
+        clean_rec = recurrence.lower().strip() if recurrence else None
+        if clean_rec and clean_rec not in VALID_RECURRENCES:
+            raise ValueError(f"Unsupported recurrence '{recurrence}'.")
 
         ref_now = now or datetime.now().astimezone()
         if remind_at.tzinfo is None:
@@ -163,6 +189,7 @@ class ReminderManager:
             text=clean_text,
             remind_at=remind_at.isoformat(),
             created_at=ref_now.isoformat(),
+            recurrence=clean_rec,
         )
         with self._lock:
             self._reminders.append(reminder)
@@ -174,12 +201,13 @@ class ReminderManager:
         task_text: str,
         time_expr: str,
         now: datetime | None = None,
+        recurrence: str | None = None,
     ) -> Reminder:
         """Parse a natural-language time expression and schedule a reminder."""
         remind_at = parse_reminder_time(time_expr, now=now)
         if remind_at is None:
             raise ValueError(f"Could not understand the reminder time: '{time_expr}'.")
-        return self.add_reminder(task_text, remind_at, now=now)
+        return self.add_reminder(task_text, remind_at, now=now, recurrence=recurrence)
 
     def list_reminders(self, include_completed: bool = False) -> list[Reminder]:
         """Return reminders sorted chronologically by scheduled time."""
@@ -230,8 +258,23 @@ class ReminderManager:
             self._save()
             return len(active_ids)
 
+    def snooze_last(self, minutes: float = 10.0, now: datetime | None = None) -> Reminder | None:
+        """Reschedule the most recently fired reminder by `minutes`."""
+        with self._lock:
+            if self.last_fired is None:
+                return None
+            ref_now = now or datetime.now().astimezone()
+            if ref_now.tzinfo is None:
+                ref_now = ref_now.astimezone()
+            snoozed = self.add_reminder(
+                text=self.last_fired.text,
+                remind_at=ref_now + timedelta(minutes=minutes),
+                now=ref_now,
+            )
+            return snoozed
+
     def get_due_reminders(self, now: datetime | None = None) -> list[Reminder]:
-        """Return and mark due reminders whose scheduled time has arrived."""
+        """Return and mark due reminders, rescheduling recurring ones automatically."""
         ref_now = now or datetime.now().astimezone()
         if ref_now.tzinfo is None:
             ref_now = ref_now.astimezone()
@@ -239,12 +282,33 @@ class ReminderManager:
         due: list[Reminder] = []
         with self._lock:
             changed = False
+            new_occurrences: list[Reminder] = []
             for rem in self._reminders:
                 if not rem.completed and not rem.notified and rem.remind_at_dt <= ref_now:
                     rem.notified = True
                     rem.completed = True
                     due.append(rem)
+                    self.last_fired = rem
                     changed = True
+                    if rem.recurrence:
+                        next_dt = _next_occurrence(rem.remind_at_dt, rem.recurrence)
+                        if next_dt is not None:
+                            while next_dt <= ref_now:
+                                nxt = _next_occurrence(next_dt, rem.recurrence)
+                                if nxt is None:
+                                    break
+                                next_dt = nxt
+                            new_occurrences.append(
+                                Reminder(
+                                    id=uuid.uuid4().hex[:8],
+                                    text=rem.text,
+                                    remind_at=next_dt.isoformat(),
+                                    created_at=ref_now.isoformat(),
+                                    recurrence=rem.recurrence,
+                                )
+                            )
+            if new_occurrences:
+                self._reminders.extend(new_occurrences)
             if changed:
                 self._save()
         return due
@@ -257,7 +321,7 @@ class ReminderScheduler:
         self,
         manager: ReminderManager,
         on_due: Callable[[Reminder], None],
-        poll_interval: float = 1.0,
+        poll_interval: float = 0.5,
     ) -> None:
         self.manager = manager
         self.on_due = on_due
