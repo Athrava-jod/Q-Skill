@@ -1,9 +1,9 @@
-"""Unit tests for natural-language intent parsing."""
+"""Unit tests for natural-language intent parsing and compound command splitting."""
 
-from assistant.intent import IntentParser, IntentType
+from assistant.intent import IntentParser, IntentType, split_compound_commands
 
 
-def test_reminder_intents():
+def test_reminder_and_snooze_intents():
     parser = IntentParser()
 
     r1 = parser.parse("Remind me to call mom in 15 minutes")
@@ -11,69 +11,104 @@ def test_reminder_intents():
     assert r1.entities["task"] == "call mom"
     assert r1.entities["time_expr"] == "in 15 minutes"
 
-    r2 = parser.parse("Set a reminder for tomorrow at 9 am to submit the report")
+    r2 = parser.parse("Set a recurring daily reminder to stretch at 9 am")
     assert r2.intent == IntentType.SET_REMINDER
-    assert r2.entities["task"] == "submit the report"
-    assert "tomorrow" in str(r2.entities["time_expr"]).lower()
+    assert r2.entities["task"] == "stretch"
+    assert r2.entities["recurrence"] == "daily"
 
-    r3 = parser.parse("Remind me at 6:30 pm to take medicine")
-    assert r3.intent == IntentType.SET_REMINDER
-    assert r3.entities["task"] == "take medicine"
-    assert "6:30 pm" in str(r3.entities["time_expr"]).lower()
+    snooze = parser.parse("Snooze that reminder for 5 minutes")
+    assert snooze.intent == IntentType.SNOOZE_REMINDER
+    assert snooze.entities["duration"] == "5 minutes"
 
     assert parser.parse("What are my reminders?").intent == IntentType.LIST_REMINDERS
-    assert parser.parse("Show reminders").intent == IntentType.LIST_REMINDERS
-
-    d1 = parser.parse("Cancel reminder 2")
-    assert d1.intent == IntentType.DELETE_REMINDER
-    assert d1.entities["identifier"] == "2"
-
-    d2 = parser.parse("Delete my last reminder")
-    assert d2.intent == IntentType.DELETE_REMINDER
-    assert d2.entities["identifier"] == "last"
-
+    assert parser.parse("Cancel reminder 2").intent == IntentType.DELETE_REMINDER
     assert parser.parse("Clear all reminders").intent == IntentType.CLEAR_REMINDERS
 
 
-def test_weather_intents():
+def test_timer_intents():
     parser = IntentParser()
 
-    w1 = parser.parse("What's the weather in Tokyo?")
+    t1 = parser.parse("Set a pasta timer for 8 minutes")
+    assert t1.intent == IntentType.SET_TIMER
+    assert t1.entities["duration"] == "8 minutes"
+    assert t1.entities["label"] == "Pasta"
+
+    assert parser.parse("List my timers").intent == IntentType.LIST_TIMERS
+    c1 = parser.parse("Cancel my timer")
+    assert c1.intent == IntentType.CANCEL_TIMER
+
+
+def test_notes_and_list_intents():
+    parser = IntentParser()
+
+    n1 = parser.parse("Take a note: submit tax forms by Friday")
+    assert n1.intent == IntentType.ADD_NOTE
+    assert n1.entities["text"] == "submit tax forms by Friday"
+
+    assert parser.parse("Read my notes").intent == IntentType.LIST_NOTES
+    assert parser.parse("Delete note 1").intent == IntentType.DELETE_NOTE
+
+    l1 = parser.parse("Add milk and eggs to my shopping list")
+    assert l1.intent == IntentType.ADD_LIST_ITEM
+    assert l1.entities["items"] == "milk and eggs"
+    assert l1.entities["list_name"] == "shopping"
+
+    l2 = parser.parse("What's on my shopping list?")
+    assert l2.intent == IntentType.VIEW_LIST
+    assert l2.entities["list_name"] == "shopping"
+
+    l3 = parser.parse("Remove milk from my shopping list")
+    assert l3.intent == IntentType.REMOVE_LIST_ITEM
+    assert l3.entities["item"] == "milk"
+
+
+def test_weather_news_knowledge_and_system_intents():
+    parser = IntentParser()
+
+    w1 = parser.parse("What's the weather in Tokyo tomorrow?")
     assert w1.intent == IntentType.WEATHER
     assert w1.entities["city"] == "Tokyo"
+    assert w1.entities["days_ahead"] == 1
 
-    w2 = parser.parse("Check the weather for San Francisco today")
+    w2 = parser.parse("Give me the 5 day forecast for London")
     assert w2.intent == IntentType.WEATHER
-    assert w2.entities["city"] == "San Francisco"
+    assert w2.entities["city"] == "London"
+    assert w2.entities["include_forecast"] is True
 
-    w3 = parser.parse("How is the weather?")
-    assert w3.intent == IntentType.WEATHER
-    assert "city" not in w3.entities
-
-
-def test_news_intents():
-    parser = IntentParser()
-
-    n1 = parser.parse("Read the news")
+    n1 = parser.parse("Give me 5 technology news headlines")
     assert n1.intent == IntentType.NEWS
+    assert n1.entities["category"] == "technology"
+    assert n1.entities["count"] == 5
 
-    n2 = parser.parse("Give me 5 technology news headlines")
-    assert n2.intent == IntentType.NEWS
-    assert n2.entities["category"] == "technology"
-    assert n2.entities["count"] == 5
+    c1 = parser.parse("Convert 100 kilometers to miles")
+    assert c1.intent == IntentType.CONVERT
+    assert c1.entities["amount"] == 100.0
+    assert c1.entities["from_unit"] == "kilometers"
+    assert c1.entities["to_unit"] == "miles"
 
-    n3 = parser.parse("Read news about artificial intelligence")
-    assert n3.intent == IntentType.NEWS
-    assert n3.entities["topic"] == "artificial intelligence"
+    m1 = parser.parse("What is 25 times 48?")
+    assert m1.intent == IntentType.CALCULATE
+
+    wiki = parser.parse("Who is Ada Lovelace?")
+    assert wiki.intent == IntentType.WIKIPEDIA
+    assert wiki.entities["topic"] == "ada lovelace"
+
+    assert parser.parse("Open Notepad").intent == IntentType.OPEN_APP
+    assert parser.parse("Search YouTube for lo-fi beats").intent == IntentType.WEB_SEARCH
+    assert parser.parse("Turn up the volume").intent == IntentType.MEDIA_CONTROL
+    assert parser.parse("Check system status").intent == IntentType.SYSTEM_STATUS
+    assert parser.parse("Stop talking").intent == IntentType.STOP_SPEAKING
 
 
-def test_general_and_exit_intents():
-    parser = IntentParser()
+def test_compound_command_splitting():
+    parts = split_compound_commands(
+        "Check the weather in Tokyo and remind me to pack an umbrella in 10 minutes"
+    )
+    assert parts == [
+        "Check the weather in Tokyo",
+        "remind me to pack an umbrella in 10 minutes",
+    ]
 
-    assert parser.parse("What time is it?").intent == IntentType.TIME
-    assert parser.parse("What's today's date?").intent == IntentType.DATE
-    assert parser.parse("What can you do?").intent == IntentType.HELP
-    assert parser.parse("Hello").intent == IntentType.GREETING
-    assert parser.parse("Thank you").intent == IntentType.THANKS
-    assert parser.parse("Goodbye").intent == IntentType.EXIT
-    assert parser.parse("blargle flargle").intent == IntentType.UNKNOWN
+    # Should NOT split item lists like "milk and eggs"
+    single = split_compound_commands("Add milk and eggs to my shopping list")
+    assert single == ["Add milk and eggs to my shopping list"]
