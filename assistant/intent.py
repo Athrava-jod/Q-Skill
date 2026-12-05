@@ -534,3 +534,4 @@ class IntentParser:
         if "square root of" in lower:
             return True
         return False
+

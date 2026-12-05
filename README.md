@@ -1,11 +1,17 @@
 # Voice-Activated Personal Assistant (Nova)
 
-An interactive, voice-activated Python personal assistant that integrates speech recognition (`SpeechRecognition` + `sounddevice`) and offline text-to-speech (`pyttsx3`) to handle everyday tasks:
+An interactive, voice-activated Python personal assistant combining speech recognition (`SpeechRecognition` / offline `faster-whisper` + `sounddevice`), text-to-speech (`pyttsx3` / neural `edge-tts`), audio earcon chimes, optional LLM reasoning, and a live web companion dashboard.
 
-- **Reminders**: Natural-language scheduling (e.g., *"Remind me to call mom in 15 minutes"*, *"Set a reminder for tomorrow at 9 AM to submit the report"*), JSON persistence, listing, cancellation, and a background scheduler that speaks due reminders aloud.
-- **Weather**: Current conditions, feels-like temperature, humidity, wind speed, and daily high/low via [Open-Meteo](https://open-meteo.com/) (no API key required).
-- **News**: Spoken headline briefings by category (`general`, `world`, `technology`, `business`, `science`, `health`, `sports`) or custom topic search via public RSS feeds.
-- **Time, Date, & Interactive Modes**: Hands-free wake-word voice loop, direct voice mode, hybrid (type or press Enter to speak), text-only mode, and single-command execution.
+## Capabilities
+- **Reminders & Snooze**: One-time and recurring (`daily`, `weekdays`, `weekly`, `hourly`) natural-language reminders, JSON persistence, and voice snooze (*"Snooze that for 10 minutes"*).
+- **Countdown Timers**: Named countdown timers (*"Set a pasta timer for 8 minutes"*, *"List my timers"*, *"Cancel my timer"*) with spoken completion alerts.
+- **Notes & Lists**: Voice notes and named lists (*"Take a note: ..."*, *"Add milk and eggs to my shopping list"*).
+- **Weather & 5-Day Forecasts**: Current conditions, tomorrow's forecast, and 5-day outlook via Open-Meteo (no API key required) with conversational city memory.
+- **News Briefings**: Public RSS headlines by category (`general`, `world`, `technology`, `business`, `science`, `health`, `sports`) or custom topic search.
+- **Math, Conversions & Knowledge**: Safe AST calculator, unit/temperature/currency conversions, Wikipedia summaries, and optional LLM fallback (`GEMINI_API_KEY`, `OPENAI_API_KEY`, or local Ollama).
+- **Windows Desktop & System Controls**: Open allowlisted apps, search Google/YouTube, control media/volume keys, and report CPU, memory, and battery status.
+- **Compound Commands & Follow-Up Window**: Chain commands (*"Check the weather in Tokyo and set a 5 minute timer"*) and speak follow-ups within the active conversation window without repeating the wake word.
+- **Companion Web Dashboard**: Built-in web UI (`--mode web` or `--web`) at `http://127.0.0.1:8765` showing live status, conversation log, timers, reminders, notes, and lists.
 
 ## Setup
 
@@ -17,47 +23,33 @@ python -m venv .venv
 ## Usage
 
 ### Hands-free Voice Mode (default)
-Say **"Hey Nova"** (or **"Nova"**) followed by your request:
 ```powershell
 .\.venv\Scripts\python.exe main.py
 ```
 
-### Direct Voice Mode (no wake word required)
+### Companion Web Dashboard
 ```powershell
-.\.venv\Scripts\python.exe main.py --no-wake-word
+.\.venv\Scripts\python.exe main.py --mode web
+# Or run voice mode + web dashboard together:
+.\.venv\Scripts\python.exe main.py --web
 ```
 
-### Hybrid Mode (type a command or press Enter to speak)
+### Offline Whisper STT & Neural Edge-TTS
+```powershell
+.\.venv\Scripts\python.exe main.py --stt-backend whisper --tts-backend edge
+```
+
+### Hybrid / Text / Single Command
 ```powershell
 .\.venv\Scripts\python.exe main.py --mode hybrid
-```
-
-### Text Mode (with spoken TTS responses)
-```powershell
 .\.venv\Scripts\python.exe main.py --mode text
+.\.venv\Scripts\python.exe main.py --once "What's the weather in Tokyo tomorrow?"
 ```
 
-### Single Command
+### Persist Preferences
 ```powershell
-.\.venv\Scripts\python.exe main.py --once "What's the weather in Tokyo?"
+.\.venv\Scripts\python.exe main.py --city "London" --unit celsius --save-config
 ```
-
-### Inspect Audio Devices & Voices
-```powershell
-.\.venv\Scripts\python.exe main.py --list-mics
-.\.venv\Scripts\python.exe main.py --list-voices
-```
-
-## Example Commands
-- *"Hey Nova, remind me to take a break in 20 minutes"*
-- *"Hey Nova, set a reminder for tomorrow at 9 AM to call the dentist"*
-- *"Hey Nova, list my reminders"*
-- *"Hey Nova, cancel reminder 1"*
-- *"Hey Nova, what's the weather in London?"*
-- *"Hey Nova, read 5 technology news headlines"*
-- *"Hey Nova, read news about artificial intelligence"*
-- *"Hey Nova, what time is it?"*
-- *"Hey Nova, goodbye"*
 
 ## Running Tests
 ```powershell
