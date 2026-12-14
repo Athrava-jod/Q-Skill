@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import re
 
 import pytest
@@ -405,12 +405,95 @@ def test_user_cannot_view_or_delete_another_users_records(app):
         assert still_exists.text == "Alice private joyful reflection"
 
 
+def test_dashboard_requires_login_and_handles_empty_state(app):
+    anon_client = app.test_client()
+    assert anon_client.get("/dashboard/").status_code == 302
+    assert anon_client.get("/dashboard/api/metrics").status_code == 302
+
+    # Anonymous record should never leak into a user's dashboard
+    anon_client.post("/api/analyze", json={"text": "Anonymous public message"})
+
+    alice_client = app.test_client()
+    register_user(alice_client, username="alice", email="alice@example.com")
+
+    empty_page = alice_client.get("/dashboard/")
+    assert empty_page.status_code == 200
+    assert b"No analyses yet" in empty_page.data
+    assert b"sentiment-counts-chart" not in empty_page.data
+
+    empty_metrics = alice_client.get("/dashboard/api/metrics")
+    assert empty_metrics.status_code == 200
+    assert empty_metrics.get_json() == {
+        "total_analyses": 0,
+        "counts": {"Positive": 0, "Neutral": 0, "Negative": 0},
+        "avg_polarity": 0.0,
+        "avg_subjectivity": 0.0,
+        "trend": {"labels": [], "values": [], "volumes": []},
+    }
+
+
+def test_dashboard_metrics_chart_data_and_user_isolation(app):
+    alice_client = app.test_client()
+    bob_client = app.test_client()
+
+    register_user(alice_client, username="alice", email="alice@example.com")
+    alice_client.post("/api/analyze", json={"text": "I love sunny coffee mornings"})
+    alice_client.post("/api/analyze", json={"text": "Terrible traffic delay today"})
+    alice_client.post("/api/analyze", json={"text": "The train arrived at noon"})
+
+    # Bob's records must not appear in Alice's dashboard
+    register_user(bob_client, username="bob", email="bob@example.com")
+    bob_client.post("/api/analyze", json={"text": "Bob hates terrible delays"})
+    bob_client.post("/api/analyze", json={"text": "Bob loves everything"})
+
+    # Adjust one of Alice's records to an earlier day to verify trend grouping
+    day_one = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    day_two = datetime(2026, 12, 12, 15, 30, tzinfo=timezone.utc)
+    with app.app_context():
+        alice = db.session.scalar(select(User).where(User.username == "alice"))
+        alice_records = db.session.scalars(
+            select(SentimentRecord)
+            .where(SentimentRecord.user_id == alice.id)
+            .order_by(SentimentRecord.id.asc())
+        ).all()
+        assert len(alice_records) == 3
+        alice_records[0].created_at = day_one
+        alice_records[1].created_at = day_two
+        alice_records[2].created_at = day_two
+        expected_avg_polarity = round(sum(r.polarity for r in alice_records) / 3, 4)
+        expected_avg_subjectivity = round(sum(r.subjectivity for r in alice_records) / 3, 4)
+        expected_day_one_pol = round(alice_records[0].polarity, 4)
+        expected_day_two_pol = round((alice_records[1].polarity + alice_records[2].polarity) / 2, 4)
+        db.session.commit()
+
+    metrics_res = alice_client.get("/dashboard/api/metrics")
+    assert metrics_res.status_code == 200
+    payload = metrics_res.get_json()
+    assert payload["total_analyses"] == 3
+    assert payload["counts"] == {"Positive": 1, "Neutral": 1, "Negative": 1}
+    assert payload["avg_polarity"] == expected_avg_polarity
+    assert payload["avg_subjectivity"] == expected_avg_subjectivity
+    assert payload["trend"] == {
+        "labels": ["2026-12-10", "2026-12-12"],
+        "values": [expected_day_one_pol, expected_day_two_pol],
+        "volumes": [1, 2],
+    }
+
+    dash_page = alice_client.get("/dashboard/")
+    assert dash_page.status_code == 200
+    assert b"sentiment-counts-chart" in dash_page.data
+    assert b"polarity-trend-chart" in dash_page.data
+    assert b"chart.js" in dash_page.data
+    assert b"dashboard.js" in dash_page.data
+    assert f"{expected_avg_polarity:.4f}".encode("utf-8") in dash_page.data
+    assert f"{expected_avg_subjectivity:.4f}".encode("utf-8") in dash_page.data
+
+
 @pytest.mark.parametrize(
     ("route", "expected_heading"),
     [
         ("/auth/login", b"Sign In"),
         ("/auth/register", b"Create Account"),
-        ("/dashboard/", b"Sentiment Dashboard"),
         ("/upload/", b"Batch CSV Upload"),
     ],
 )
