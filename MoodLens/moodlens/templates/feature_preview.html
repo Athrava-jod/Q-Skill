@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}{{ feature_title }} — MoodLens{% endblock %}
+
+{% block content %}
+<section class="card preview-card">
+  <span class="badge badge-planned">{{ feature_badge }}</span>
+  <h1>{{ feature_title }}</h1>
+  <p class="subtitle">{{ feature_summary }}</p>
+
+  <h2>Planned Capabilities</h2>
+  <ul class="feature-list">
+    {% for item in planned_items %}
+      <li>{{ item }}</li>
+    {% endfor %}
+  </ul>
+
+  <div class="actions">
+    <a href="{{ url_for('main.index') }}" class="btn btn-primary">Back to Text Analyzer</a>
+  </div>
+</section>
+{% endblock %}

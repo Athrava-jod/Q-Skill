@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}MoodLens — Analyze Text Sentiment{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Analyze text sentiment in seconds</h1>
+  <p class="subtitle">
+    Enter any sentence, review, or message below to inspect its TextBlob polarity, subjectivity, and overall sentiment.
+  </p>
+</section>
+
+<section class="card">
+  <form method="post" action="{{ url_for('main.index') }}" class="analyze-form">
+    <label for="text-input" class="form-label">Text to analyze</label>
+    <textarea
+      id="text-input"
+      name="text"
+      rows="5"
+      placeholder="e.g., MoodLens makes understanding customer feedback effortless!"
+      required
+    >{{ text }}</textarea>
+
+    <div class="form-footer">
+      <span id="char-count" class="muted">{{ text|length }} characters</span>
+      <div class="actions">
+        <button type="button" id="clear-btn" class="btn btn-secondary">Clear</button>
+        <button type="submit" class="btn btn-primary">Analyze Sentiment</button>
+      </div>
+    </div>
+  </form>
+
+  {% if error %}
+    <div class="alert alert-error" role="alert">
+      {{ error }}
+    </div>
+  {% endif %}
+
+  {% if result %}
+    <div class="result-panel" data-sentiment="{{ result.label|lower }}">
+      <div class="result-header">
+        <h2>Analysis Result</h2>
+        <span class="badge badge-{{ result.label|lower }}">{{ result.label }}</span>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <span class="metric-label">Polarity</span>
+          <strong class="metric-value">{{ "%.4f"|format(result.polarity) }}</strong>
+          <span class="metric-hint">Range: -1.0 (negative) to +1.0 (positive)</span>
+        </div>
+
+        <div class="metric-card">
+          <span class="metric-label">Subjectivity</span>
+          <strong class="metric-value">{{ "%.4f"|format(result.subjectivity) }}</strong>
+          <span class="metric-hint">Range: 0.0 (objective) to 1.0 (subjective)</span>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
