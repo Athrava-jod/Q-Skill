@@ -81,6 +81,7 @@
                   action="{{ url_for('history.delete_record', record_id=record.id) }}"
                   class="inline-form"
                 >
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                   {% if active_label %}
                     <input type="hidden" name="label" value="{{ active_label }}" />
                   {% endif %}

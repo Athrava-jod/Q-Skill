@@ -15,7 +15,17 @@
         <a href="{{ url_for('dashboard.index') }}" class="{% if request.endpoint == 'dashboard.index' %}active{% endif %}">Dashboard</a>
         <a href="{{ url_for('history.index') }}" class="{% if request.endpoint and request.endpoint.startswith('history.') %}active{% endif %}">History</a>
         <a href="{{ url_for('upload.index') }}" class="{% if request.endpoint == 'upload.index' %}active{% endif %}">CSV Upload</a>
-        <a href="{{ url_for('auth.login') }}" class="nav-cta {% if request.endpoint and request.endpoint.startswith('auth.') %}active{% endif %}">Login</a>
+
+        {% if current_user.is_authenticated %}
+          <span class="nav-user">{{ current_user.username }}</span>
+          <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button type="submit" class="btn-nav-logout">Logout</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="{% if request.endpoint == 'auth.login' %}active{% endif %}">Login</a>
+          <a href="{{ url_for('auth.register') }}" class="nav-cta {% if request.endpoint == 'auth.register' %}active{% endif %}">Register</a>
+        {% endif %}
       </nav>
     </div>
   </header>

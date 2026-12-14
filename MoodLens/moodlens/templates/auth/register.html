@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Register — MoodLens{% endblock %}
+
+{% block content %}
+<section class="card auth-card">
+  <h1>Create Account</h1>
+  <p class="subtitle">Register to save and manage your personal analysis history.</p>
+
+  {% if error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('auth.register') }}" class="auth-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    {% if next_url %}
+      <input type="hidden" name="next" value="{{ next_url }}" />
+    {% endif %}
+
+    <div class="form-group">
+      <label for="username" class="form-label">Username</label>
+      <input
+        id="username"
+        name="username"
+        type="text"
+        class="form-control"
+        value="{{ username }}"
+        minlength="3"
+        maxlength="80"
+        required
+        autocomplete="username"
+      />
+    </div>
+
+    <div class="form-group">
+      <label for="email" class="form-label">Email</label>
+      <input
+        id="email"
+        name="email"
+        type="email"
+        class="form-control"
+        value="{{ email }}"
+        required
+        autocomplete="email"
+      />
+    </div>
+
+    <div class="form-group">
+      <label for="password" class="form-label">Password</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        class="form-control"
+        minlength="6"
+        required
+        autocomplete="new-password"
+      />
+    </div>
+
+    <div class="form-group">
+      <label for="confirm_password" class="form-label">Confirm Password</label>
+      <input
+        id="confirm_password"
+        name="confirm_password"
+        type="password"
+        class="form-control"
+        minlength="6"
+        required
+        autocomplete="new-password"
+      />
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+  </form>
+
+  <p class="auth-switch muted">
+    Already have an account?
+    <a href="{{ url_for('auth.login', next=next_url or None) }}">Sign in</a>.
+  </p>
+</section>
+{% endblock %}

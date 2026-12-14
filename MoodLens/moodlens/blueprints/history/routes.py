@@ -1,8 +1,9 @@
-"""History blueprint for browsing, filtering, searching, and deleting analyses."""
+"""History blueprint for browsing, filtering, searching, and deleting user analyses."""
 
 from __future__ import annotations
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
 
 from moodlens.services.records import (
     VALID_LABELS,
@@ -14,14 +15,16 @@ history_bp = Blueprint("history", __name__, url_prefix="/history")
 
 
 @history_bp.get("/")
+@login_required
 def index():
-    """Render paginated sentiment analysis history with optional label and text search."""
+    """Render paginated sentiment analysis history scoped to ``current_user``."""
     page = request.args.get("page", default=1, type=int) or 1
     label = request.args.get("label")
     search = request.args.get("q")
     per_page = current_app.config.get("HISTORY_PER_PAGE", 10)
 
     pagination, active_label, search_query = query_sentiment_records(
+        user_id=current_user.id,
         label=label,
         search=search,
         page=page,
@@ -39,9 +42,10 @@ def index():
 
 
 @history_bp.post("/<int:record_id>/delete")
+@login_required
 def delete_record(record_id: int):
-    """Delete a saved sentiment record and return to the filtered history view."""
-    delete_sentiment_record(record_id)
+    """Delete a sentiment record owned by ``current_user``."""
+    delete_sentiment_record(record_id, user_id=current_user.id)
     flash("Analysis record deleted.", "success")
 
     redirect_params: dict[str, str | int] = {}

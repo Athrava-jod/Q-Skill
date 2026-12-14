@@ -12,6 +12,7 @@
 
 <section class="card">
   <form method="post" action="{{ url_for('main.index') }}" class="analyze-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label for="text-input" class="form-label">Text to analyze</label>
     <textarea
       id="text-input"

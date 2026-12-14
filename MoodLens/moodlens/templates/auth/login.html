@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}Login — MoodLens{% endblock %}
+
+{% block content %}
+<section class="card auth-card">
+  <h1>Sign In</h1>
+  <p class="subtitle">Access your private sentiment analysis history.</p>
+
+  {% if error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('auth.login') }}" class="auth-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    {% if next_url %}
+      <input type="hidden" name="next" value="{{ next_url }}" />
+    {% endif %}
+
+    <div class="form-group">
+      <label for="identifier" class="form-label">Username or Email</label>
+      <input
+        id="identifier"
+        name="identifier"
+        type="text"
+        class="form-control"
+        value="{{ identifier }}"
+        required
+        autocomplete="username"
+      />
+    </div>
+
+    <div class="form-group">
+      <label for="password" class="form-label">Password</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        class="form-control"
+        required
+        autocomplete="current-password"
+      />
+    </div>
+
+    <label class="checkbox-label">
+      <input type="checkbox" name="remember" value="1" />
+      <span>Keep me signed in</span>
+    </label>
+
+    <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+  </form>
+
+  <p class="auth-switch muted">
+    Need an account?
+    <a href="{{ url_for('auth.register', next=next_url or None) }}">Create one here</a>.
+  </p>
+</section>
+{% endblock %}

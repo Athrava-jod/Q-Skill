@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from flask import Blueprint, current_app, jsonify, render_template, request
+from flask_login import current_user
 
+from moodlens.extensions import csrf
 from moodlens.models import SentimentRecord
 from moodlens.services.records import analyze_and_save
 
@@ -20,8 +22,9 @@ def index():
     if request.method == "POST":
         text = request.form.get("text", "")
         threshold = current_app.config.get("POLARITY_THRESHOLD", 0.05)
+        user_id = current_user.id if current_user.is_authenticated else None
         try:
-            result = analyze_and_save(text, threshold=threshold)
+            result = analyze_and_save(text, threshold=threshold, user_id=user_id)
         except ValueError as exc:
             error = str(exc)
 
@@ -29,6 +32,7 @@ def index():
 
 
 @main_bp.post("/api/analyze")
+@csrf.exempt  # Stateless JSON API endpoint; browser form routes enforce CSRFProtect.
 def api_analyze():
     """Analyze sentiment for a JSON payload ``{"text": "..."}`` and save it."""
     payload = request.get_json(silent=True)
@@ -36,8 +40,9 @@ def api_analyze():
         return jsonify({"error": "JSON body with a 'text' field is required."}), 400
 
     threshold = current_app.config.get("POLARITY_THRESHOLD", 0.05)
+    user_id = current_user.id if current_user.is_authenticated else None
     try:
-        record = analyze_and_save(payload["text"], threshold=threshold)
+        record = analyze_and_save(payload["text"], threshold=threshold, user_id=user_id)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
