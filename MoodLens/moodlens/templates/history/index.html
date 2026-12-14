@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block title %}Analysis History — MoodLens{% endblock %}
+
+{% block content %}
+<section class="hero history-header">
+  <div>
+    <h1>Analysis History</h1>
+    <p class="subtitle">
+      Browse, filter, search, and manage saved sentiment analyses.
+    </p>
+  </div>
+  <a href="{{ url_for('main.index') }}" class="btn btn-primary">New Analysis</a>
+</section>
+
+<section class="card">
+  <form method="get" action="{{ url_for('history.index') }}" class="filter-bar">
+    <div class="filter-field filter-search">
+      <label for="search-input" class="form-label">Search text</label>
+      <input
+        id="search-input"
+        type="search"
+        name="q"
+        value="{{ search_query }}"
+        placeholder="Search analyzed text..."
+      />
+    </div>
+
+    <div class="filter-field filter-select">
+      <label for="label-select" class="form-label">Sentiment</label>
+      <select id="label-select" name="label">
+        <option value="">All sentiments</option>
+        {% for label_option in valid_labels %}
+          <option value="{{ label_option }}" {% if active_label == label_option %}selected{% endif %}>
+            {{ label_option }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">Apply</button>
+      {% if active_label or search_query %}
+        <a href="{{ url_for('history.index') }}" class="btn btn-secondary">Reset</a>
+      {% endif %}
+    </div>
+  </form>
+
+  <div class="history-meta muted">
+    Showing {{ records|length }} of {{ pagination.total }} record{{ '' if pagination.total == 1 else 's' }}
+    {% if active_label %} • Label: <strong>{{ active_label }}</strong>{% endif %}
+    {% if search_query %} • Search: <strong>{{ search_query }}</strong>{% endif %}
+  </div>
+
+  {% if records %}
+    <div class="table-wrap">
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>Text</th>
+            <th>Label</th>
+            <th>Polarity</th>
+            <th>Subjectivity</th>
+            <th>Timestamp (UTC)</th>
+            <th class="col-actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for record in records %}
+            <tr>
+              <td class="cell-text">{{ record.text }}</td>
+              <td>
+                <span class="badge badge-{{ record.label|lower }}">{{ record.label }}</span>
+              </td>
+              <td class="cell-num">{{ "%.4f"|format(record.polarity) }}</td>
+              <td class="cell-num">{{ "%.4f"|format(record.subjectivity) }}</td>
+              <td class="cell-time">{{ record.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+              <td class="col-actions">
+                <form
+                  method="post"
+                  action="{{ url_for('history.delete_record', record_id=record.id) }}"
+                  class="inline-form"
+                >
+                  {% if active_label %}
+                    <input type="hidden" name="label" value="{{ active_label }}" />
+                  {% endif %}
+                  {% if search_query %}
+                    <input type="hidden" name="q" value="{{ search_query }}" />
+                  {% endif %}
+                  <input type="hidden" name="page" value="{{ pagination.page }}" />
+                  <button type="submit" class="btn btn-danger-sm">Delete</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if pagination.pages > 1 %}
+      <nav class="pagination" aria-label="History pagination">
+        {% if pagination.has_prev %}
+          <a
+            class="btn btn-secondary"
+            href="{{ url_for('history.index', page=pagination.prev_num, label=active_label, q=search_query or None) }}"
+          >
+            Previous
+          </a>
+        {% else %}
+          <span class="btn btn-secondary btn-disabled" aria-disabled="true">Previous</span>
+        {% endif %}
+
+        <span class="muted">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+
+        {% if pagination.has_next %}
+          <a
+            class="btn btn-secondary"
+            href="{{ url_for('history.index', page=pagination.next_num, label=active_label, q=search_query or None) }}"
+          >
+            Next
+          </a>
+        {% else %}
+          <span class="btn btn-secondary btn-disabled" aria-disabled="true">Next</span>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <div class="empty-state">
+      <p>No sentiment records match your current filters.</p>
+      <a href="{{ url_for('main.index') }}" class="btn btn-secondary">Analyze Text</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

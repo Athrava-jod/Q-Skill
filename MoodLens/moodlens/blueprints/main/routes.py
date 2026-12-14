@@ -4,23 +4,24 @@ from __future__ import annotations
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 
-from moodlens.services.sentiment import SentimentResult, analyze_sentiment
+from moodlens.models import SentimentRecord
+from moodlens.services.records import analyze_and_save
 
 main_bp = Blueprint("main", __name__)
 
 
 @main_bp.route("/", methods=["GET", "POST"])
 def index():
-    """Render the sentiment analyzer page and process single-text submissions."""
+    """Render the sentiment analyzer page and persist single-text submissions."""
     text = ""
-    result: SentimentResult | None = None
+    result: SentimentRecord | None = None
     error: str | None = None
 
     if request.method == "POST":
         text = request.form.get("text", "")
         threshold = current_app.config.get("POLARITY_THRESHOLD", 0.05)
         try:
-            result = analyze_sentiment(text, threshold=threshold)
+            result = analyze_and_save(text, threshold=threshold)
         except ValueError as exc:
             error = str(exc)
 
@@ -29,18 +30,18 @@ def index():
 
 @main_bp.post("/api/analyze")
 def api_analyze():
-    """Analyze sentiment for a JSON payload ``{"text": "..."}``."""
+    """Analyze sentiment for a JSON payload ``{"text": "..."}`` and save it."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or "text" not in payload:
         return jsonify({"error": "JSON body with a 'text' field is required."}), 400
 
     threshold = current_app.config.get("POLARITY_THRESHOLD", 0.05)
     try:
-        result = analyze_sentiment(payload["text"], threshold=threshold)
+        record = analyze_and_save(payload["text"], threshold=threshold)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
-    return jsonify(result.to_dict()), 200
+    return jsonify(record.to_dict()), 200
 
 
 @main_bp.get("/health")

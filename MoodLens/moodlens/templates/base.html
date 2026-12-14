@@ -13,14 +13,24 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="{{ url_for('main.index') }}" class="{% if request.endpoint == 'main.index' %}active{% endif %}">Analyze</a>
         <a href="{{ url_for('dashboard.index') }}" class="{% if request.endpoint == 'dashboard.index' %}active{% endif %}">Dashboard</a>
-        <a href="{{ url_for('history.index') }}" class="{% if request.endpoint == 'history.index' %}active{% endif %}">History</a>
+        <a href="{{ url_for('history.index') }}" class="{% if request.endpoint and request.endpoint.startswith('history.') %}active{% endif %}">History</a>
         <a href="{{ url_for('upload.index') }}" class="{% if request.endpoint == 'upload.index' %}active{% endif %}">CSV Upload</a>
-        <a href="{{ url_for('auth.login') }}" class="nav-cta {% if request.endpoint == 'auth.login' %}active{% endif %}">Login</a>
+        <a href="{{ url_for('auth.login') }}" class="nav-cta {% if request.endpoint and request.endpoint.startswith('auth.') %}active{% endif %}">Login</a>
       </nav>
     </div>
   </header>
 
   <main class="container main-content">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}" role="status">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
     {% block content %}{% endblock %}
   </main>
 

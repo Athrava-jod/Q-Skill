@@ -5,6 +5,28 @@ from __future__ import annotations
 import os
 from typing import Type
 
+DEFAULT_SQLITE_URI = "sqlite:///moodlens.db"
+
+
+def normalize_database_url(database_url: str | None, default: str = DEFAULT_SQLITE_URI) -> str:
+    """Resolve and normalize a SQLAlchemy database URI from ``DATABASE_URL``.
+
+    Converts legacy ``postgres://`` scheme prefixes into ``postgresql://`` so
+    SQLAlchemy 2.x can connect to PostgreSQL without manual rewriting.
+    """
+    if not database_url or not database_url.strip():
+        return default
+
+    cleaned = database_url.strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql://" + cleaned[len("postgres://") :]
+    return cleaned
+
+
+def resolve_database_uri() -> str:
+    """Read ``DATABASE_URL`` from the environment or fall back to local SQLite."""
+    return normalize_database_url(os.environ.get("DATABASE_URL"))
+
 
 class Config:
     """Base configuration shared across all environments."""
@@ -13,6 +35,9 @@ class Config:
     POLARITY_THRESHOLD: float = 0.05
     MAX_CONTENT_LENGTH: int = 5 * 1024 * 1024  # 5 MB limit for future CSV uploads
     UPLOAD_EXTENSIONS: frozenset[str] = frozenset({".csv"})
+    SQLALCHEMY_DATABASE_URI: str = resolve_database_uri()
+    SQLALCHEMY_TRACK_MODIFICATIONS: bool = False
+    HISTORY_PER_PAGE: int = 10
     TESTING: bool = False
     DEBUG: bool = False
 
@@ -27,6 +52,7 @@ class TestingConfig(Config):
     """Automated test suite configuration."""
 
     TESTING: bool = True
+    SQLALCHEMY_DATABASE_URI: str = "sqlite:///:memory:"
 
 
 class ProductionConfig(Config):

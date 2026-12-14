@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from flask import Flask
 
 from moodlens.blueprints import register_blueprints
-from moodlens.config import get_config
-from moodlens.extensions import init_extensions
+from moodlens.config import get_config, resolve_database_uri
+from moodlens.extensions import db, init_extensions
 
 
 def create_app(
@@ -28,11 +29,24 @@ def create_app(
         template_folder="templates",
         static_folder="static",
     )
-    app.config.from_object(get_config(config_name))
+    resolved_name = (config_name or os.environ.get("FLASK_ENV") or "development").lower()
+    app.config.from_object(get_config(resolved_name))
+
+    if resolved_name != "testing":
+        app.config["SQLALCHEMY_DATABASE_URI"] = resolve_database_uri()
+
     if config_override:
         app.config.update(config_override)
 
+    os.makedirs(app.instance_path, exist_ok=True)
     init_extensions(app)
+
+    # Import ORM models before creating schema metadata.
+    import moodlens.models  # noqa: F401
+
+    with app.app_context():
+        db.create_all()
+
     register_blueprints(app)
 
     return app
