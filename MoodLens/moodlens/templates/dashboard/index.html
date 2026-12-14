@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Sentiment Dashboard — MoodLens{% endblock %}
+
+{% block content %}
+<section class="hero history-header">
+  <div>
+    <h1>Sentiment Dashboard</h1>
+    <p class="subtitle">
+      Personal sentiment overview for <strong>{{ current_user.username }}</strong>.
+    </p>
+  </div>
+  <a href="{{ url_for('main.index') }}" class="btn btn-primary">New Analysis</a>
+</section>
+
+{% if metrics.total_analyses == 0 %}
+  <section class="card empty-state" data-testid="dashboard-empty">
+    <h2>No analyses yet</h2>
+    <p>
+      You haven't saved any sentiment analyses yet. Analyze your first text to unlock counts, averages, and polarity trends.
+    </p>
+    <a href="{{ url_for('main.index') }}" class="btn btn-primary">Analyze Your First Text</a>
+  </section>
+{% else %}
+  <section class="kpi-grid" aria-label="Sentiment Summary Metrics">
+    <div class="card kpi-card">
+      <span class="metric-label">Total Analyses</span>
+      <strong class="metric-value">{{ metrics.total_analyses }}</strong>
+      <span class="metric-hint">
+        {{ metrics.counts.Positive }} positive • {{ metrics.counts.Neutral }} neutral • {{ metrics.counts.Negative }} negative
+      </span>
+    </div>
+
+    <div class="card kpi-card">
+      <span class="metric-label">Average Polarity</span>
+      <strong class="metric-value">{{ "%.4f"|format(metrics.avg_polarity) }}</strong>
+      <span class="metric-hint">Scale: -1.0 (negative) to +1.0 (positive)</span>
+    </div>
+
+    <div class="card kpi-card">
+      <span class="metric-label">Average Subjectivity</span>
+      <strong class="metric-value">{{ "%.4f"|format(metrics.avg_subjectivity) }}</strong>
+      <span class="metric-hint">Scale: 0.0 (objective) to 1.0 (subjective)</span>
+    </div>
+  </section>
+
+  <section class="charts-grid" aria-label="Sentiment Charts">
+    <article class="card chart-card">
+      <h2>Sentiment Breakdown</h2>
+      <p class="muted">Positive, negative, and neutral analysis counts</p>
+      <div class="chart-container">
+        <canvas id="sentiment-counts-chart" aria-label="Sentiment counts chart"></canvas>
+      </div>
+    </article>
+
+    <article class="card chart-card">
+      <h2>Polarity Trend Over Time</h2>
+      <p class="muted">Daily average polarity across your saved analyses</p>
+      <div class="chart-container">
+        <canvas id="polarity-trend-chart" aria-label="Polarity trend over time chart"></canvas>
+      </div>
+    </article>
+  </section>
+
+  <script id="dashboard-metrics" type="application/json">{{ metrics | tojson }}</script>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if metrics.total_analyses > 0 %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+  {% endif %}
+{% endblock %}

@@ -393,6 +393,39 @@ textarea:focus {
   text-align: center;
 }
 
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.chart-card h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.15rem;
+}
+
+.chart-card .muted {
+  margin: 0 0 1rem;
+}
+
+.chart-container {
+  position: relative;
+  height: 280px;
+}
+
 .result-panel {
   margin-top: 1.5rem;
   padding-top: 1.25rem;

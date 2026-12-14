@@ -1,5 +1,6 @@
 """Domain service exports for MoodLens."""
 
+from moodlens.services.dashboard import get_dashboard_metrics
 from moodlens.services.records import (
     VALID_LABELS,
     analyze_and_save,
@@ -17,6 +18,7 @@ __all__ = [
     "analyze_sentiment",
     "classify_polarity",
     "delete_sentiment_record",
+    "get_dashboard_metrics",
     "normalize_label_filter",
     "query_sentiment_records",
     "save_sentiment_record",
