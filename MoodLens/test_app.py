@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 from datetime import datetime, timezone
+import io
 import re
 
 import pytest
@@ -13,6 +15,7 @@ from moodlens import create_app
 from moodlens.config import DEFAULT_SQLITE_URI, normalize_database_url, resolve_database_uri
 from moodlens.extensions import db
 from moodlens.models import SentimentRecord, User
+from moodlens.services.csv_upload import sanitize_csv_cell
 from moodlens.services.sentiment import analyze_sentiment, classify_polarity
 
 CSRF_INPUT_RE = re.compile(r'name="csrf_token"\s+value="([^"]+)"')
@@ -487,6 +490,133 @@ def test_dashboard_metrics_chart_data_and_user_isolation(app):
     assert b"dashboard.js" in dash_page.data
     assert f"{expected_avg_polarity:.4f}".encode("utf-8") in dash_page.data
     assert f"{expected_avg_subjectivity:.4f}".encode("utf-8") in dash_page.data
+
+
+def test_sanitize_csv_cell_protects_formula_prefixes():
+    assert sanitize_csv_cell("=CMD('calc')") == "'=CMD('calc')"
+    assert sanitize_csv_cell("+1+1") == "'+1+1"
+    assert sanitize_csv_cell("-2+3") == "'-2+3"
+    assert sanitize_csv_cell("@SUM(A1:A2)") == "'@SUM(A1:A2)"
+    assert sanitize_csv_cell("\t=1+1") == "'\t=1+1"
+    assert sanitize_csv_cell("\r=1+1") == "'\r=1+1"
+    assert sanitize_csv_cell("  =1+1") == "'  =1+1"
+    assert sanitize_csv_cell("Normal review text") == "Normal review text"
+    assert sanitize_csv_cell(-0.25) == "-0.25"
+
+
+def test_csv_upload_validation_rules(client):
+    upload_page = client.get("/upload/")
+    assert upload_page.status_code == 200
+    token = extract_csrf_token(upload_page.data)
+
+    # Missing file
+    no_file = client.post("/upload/", data={"csrf_token": token})
+    assert no_file.status_code == 400
+    assert b"Please select a CSV file to upload." in no_file.data
+
+    # Wrong extension
+    bad_ext = client.post(
+        "/upload/",
+        data={"csrf_token": token, "file": (io.BytesIO(b"text\nhello\n"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    assert bad_ext.status_code == 400
+    assert b"Only .csv files are supported." in bad_ext.data
+
+    # Wrong MIME type
+    bad_mime = client.post(
+        "/upload/",
+        data={
+            "csrf_token": token,
+            "file": (io.BytesIO(b"text\nhello\n"), "notes.csv", "application/json"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert bad_mime.status_code == 400
+    assert b"Invalid file type" in bad_mime.data
+
+    # Missing "text" column
+    missing_col = client.post(
+        "/upload/",
+        data={"csrf_token": token, "file": (io.BytesIO(b"comment\nGreat!\n"), "comments.csv")},
+        content_type="multipart/form-data",
+    )
+    assert missing_col.status_code == 400
+    assert b'CSV file must contain a &#34;text&#34; column.' in missing_col.data
+
+    # Exceeds 1 MB size limit
+    oversized_bytes = b"text\n" + (b"a" * (1 * 1024 * 1024 + 64))
+    too_large = client.post(
+        "/upload/",
+        data={"csrf_token": token, "file": (io.BytesIO(oversized_bytes), "big.csv")},
+        content_type="multipart/form-data",
+    )
+    assert too_large.status_code == 413
+    assert b"1 MB" in too_large.data
+
+    # Exceeds 500 row limit (501 data rows)
+    rows_501 = "text\n" + "\n".join(f"Sample row {i}" for i in range(501))
+    too_many_rows = client.post(
+        "/upload/",
+        data={"csrf_token": token, "file": (io.BytesIO(rows_501.encode("utf-8")), "rows.csv")},
+        content_type="multipart/form-data",
+    )
+    assert too_many_rows.status_code == 400
+    assert b"500 rows" in too_many_rows.data
+
+
+def test_csv_upload_results_summary_and_safe_download(app):
+    alice_client = app.test_client()
+    bob_client = app.test_client()
+    register_user(alice_client, username="alice", email="alice@example.com")
+
+    page = alice_client.get("/upload/")
+    token = extract_csrf_token(page.data)
+
+    csv_payload = (
+        "id,text\n"
+        "1,I love this awesome product!\n"
+        "2,\"=CMD('calc')\"\n"
+        "3,+1+1 terrible bug\n"
+        "4,-2+3 @SUM(A1) awful crash\n"
+        "5,\n"
+    ).encode("utf-8")
+
+    res = alice_client.post(
+        "/upload/",
+        data={"csrf_token": token, "file": (io.BytesIO(csv_payload), "feedback.csv")},
+        content_type="multipart/form-data",
+    )
+    assert res.status_code == 200
+    assert b"Results for feedback.csv" in res.data
+    assert b"4 analyzed" in res.data
+    assert b"1 skipped" in res.data
+    assert b"I love this awesome product!" in res.data
+    assert b"Download Results CSV" in res.data
+
+    match = re.search(r'/upload/([a-f0-9]+)/download', res.data.decode("utf-8"))
+    assert match is not None
+    batch_id = match.group(1)
+
+    # Another logged-in user cannot download Alice's batch
+    register_user(bob_client, username="bob", email="bob@example.com")
+    assert bob_client.get(f"/upload/{batch_id}/download").status_code == 404
+
+    # Alice downloads sanitized CSV
+    dl = alice_client.get(f"/upload/{batch_id}/download")
+    assert dl.status_code == 200
+    assert dl.mimetype == "text/csv"
+    assert "attachment;" in dl.headers["Content-Disposition"]
+
+    parsed_rows = list(csv.reader(io.StringIO(dl.data.decode("utf-8"))))
+    assert parsed_rows[0] == ["row_number", "text", "label", "polarity", "subjectivity"]
+    assert parsed_rows[1][1] == "I love this awesome product!"
+    assert parsed_rows[1][2] == "Positive"
+    assert parsed_rows[2][1] == "'=CMD('calc')"
+    assert parsed_rows[3][1] == "'+1+1 terrible bug"
+    assert parsed_rows[4][1] == "'-2+3 @SUM(A1) awful crash"
+    assert parsed_rows[5][1] == ""
+    assert parsed_rows[5][2] == "Skipped"
 
 
 @pytest.mark.parametrize(
