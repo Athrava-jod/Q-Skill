@@ -34,7 +34,9 @@ class Config:
     SECRET_KEY: str = os.environ.get("SECRET_KEY", "dev-moodlens-secret-key")
     WTF_CSRF_ENABLED: bool = True
     POLARITY_THRESHOLD: float = 0.05
-    MAX_CONTENT_LENGTH: int = 5 * 1024 * 1024  # 5 MB limit for future CSV uploads
+    MAX_CONTENT_LENGTH: int = 1 * 1024 * 1024  # 1 MB limit for CSV uploads
+    MAX_CSV_UPLOAD_BYTES: int = 1 * 1024 * 1024
+    MAX_CSV_ROWS: int = 500
     UPLOAD_EXTENSIONS: frozenset[str] = frozenset({".csv"})
     SQLALCHEMY_DATABASE_URI: str = resolve_database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS: bool = False

@@ -81,3 +81,23 @@ class SentimentRecord(db.Model):
             "subjectivity": self.subjectivity,
             "created_at": self.created_at.isoformat(),
         }
+
+
+class UploadBatch(db.Model):
+    """Stored CSV batch upload results for safe download."""
+
+    __tablename__ = "upload_batches"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    csv_content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )

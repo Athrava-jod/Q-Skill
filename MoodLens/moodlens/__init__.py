@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from flask import Flask
+from flask import Flask, render_template, request
 
 from moodlens.blueprints import register_blueprints
 from moodlens.config import get_config, resolve_database_uri
