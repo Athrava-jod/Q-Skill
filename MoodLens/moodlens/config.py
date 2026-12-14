@@ -32,6 +32,7 @@ class Config:
     """Base configuration shared across all environments."""
 
     SECRET_KEY: str = os.environ.get("SECRET_KEY", "dev-moodlens-secret-key")
+    WTF_CSRF_ENABLED: bool = True
     POLARITY_THRESHOLD: float = 0.05
     MAX_CONTENT_LENGTH: int = 5 * 1024 * 1024  # 5 MB limit for future CSV uploads
     UPLOAD_EXTENSIONS: frozenset[str] = frozenset({".csv"})
