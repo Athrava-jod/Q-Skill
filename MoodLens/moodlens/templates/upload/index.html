@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Batch CSV Upload — MoodLens{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Batch CSV Upload</h1>
+  <p class="subtitle">
+    Upload a CSV file containing a <code>text</code> column to analyze sentiment in bulk (max 1 MB, max {{ max_rows }} rows).
+  </p>
+</section>
+
+<section class="card">
+  <form
+    method="post"
+    action="{{ url_for('upload.index') }}"
+    enctype="multipart/form-data"
+    class="upload-form"
+  >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="form-group">
+      <label for="csv-file" class="form-label">CSV file</label>
+      <input
+        id="csv-file"
+        name="file"
+        type="file"
+        accept=".csv,text/csv"
+        class="file-input"
+        required
+      />
+      <span class="muted">UTF-8 CSV with a <code>text</code> header column • Max 1 MB • Max {{ max_rows }} data rows</span>
+    </div>
+
+    <div class="actions">
+      <button type="submit" class="btn btn-primary">Upload &amp; Analyze</button>
+    </div>
+  </form>
+
+  {% if error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+  {% endif %}
+</section>
+
+{% if summary %}
+  <section class="upload-results">
+    <div class="results-header">
+      <div>
+        <h2>Results for {{ filename }}</h2>
+        <p class="muted">
+          {{ summary.analyzed_rows }} analyzed{% if summary.skipped_rows %} • {{ summary.skipped_rows }} skipped (empty text){% endif %}
+        </p>
+      </div>
+      <a href="{{ url_for('upload.download', batch_id=batch_id) }}" class="btn btn-primary">
+        Download Results CSV
+      </a>
+    </div>
+
+    <div class="kpi-grid" aria-label="CSV Batch Summary">
+      <div class="card kpi-card">
+        <span class="metric-label">Total Rows</span>
+        <strong class="metric-value">{{ summary.total_rows }}</strong>
+        <span class="metric-hint">
+          {{ summary.counts.Positive }} positive • {{ summary.counts.Neutral }} neutral • {{ summary.counts.Negative }} negative
+        </span>
+      </div>
+
+      <div class="card kpi-card">
+        <span class="metric-label">Average Polarity</span>
+        <strong class="metric-value">{{ "%.4f"|format(summary.avg_polarity) }}</strong>
+        <span class="metric-hint">Scale: -1.0 (negative) to +1.0 (positive)</span>
+      </div>
+
+      <div class="card kpi-card">
+        <span class="metric-label">Average Subjectivity</span>
+        <strong class="metric-value">{{ "%.4f"|format(summary.avg_subjectivity) }}</strong>
+        <span class="metric-hint">Scale: 0.0 (objective) to 1.0 (subjective)</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Text</th>
+              <th>Label</th>
+              <th>Polarity</th>
+              <th>Subjectivity</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td class="cell-num">{{ row.row_number }}</td>
+                <td class="cell-text">{{ row.text if row.text else "(empty)" }}</td>
+                <td>
+                  <span class="badge badge-{{ row.label|lower }}">{{ row.label }}</span>
+                </td>
+                <td class="cell-num">{{ "%.4f"|format(row.polarity) if row.polarity is not none else "—" }}</td>
+                <td class="cell-num">{{ "%.4f"|format(row.subjectivity) if row.subjectivity is not none else "—" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+{% endif %}
+{% endblock %}

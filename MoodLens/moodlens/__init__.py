@@ -49,4 +49,18 @@ def create_app(
 
     register_blueprints(app)
 
+    @app.errorhandler(413)
+    def handle_request_entity_too_large(_error):
+        """Render a friendly error when an upload exceeds ``MAX_CONTENT_LENGTH``."""
+        if request.path.startswith("/upload"):
+            return (
+                render_template(
+                    "upload/index.html",
+                    error="CSV file exceeds the 1 MB maximum size limit.",
+                    max_rows=app.config.get("MAX_CSV_ROWS", 500),
+                ),
+                413,
+            )
+        return "Request payload exceeds size limit.", 413
+
     return app

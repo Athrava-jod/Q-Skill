@@ -426,6 +426,46 @@ textarea:focus {
   height: 280px;
 }
 
+.upload-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.file-input {
+  padding: 0.6rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font: inherit;
+}
+
+.upload-results {
+  margin-top: 1.5rem;
+}
+
+.results-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.results-header h2 {
+  margin: 0 0 0.2rem;
+}
+
+.results-header .muted {
+  margin: 0;
+}
+
+.badge-skipped {
+  color: var(--muted);
+  background: #f1f5f9;
+}
+
 .result-panel {
   margin-top: 1.5rem;
   padding-top: 1.25rem;
