@@ -9,23 +9,44 @@
 <body>
   <header class="site-header">
     <div class="container nav-bar">
-      <a class="brand" href="{{ url_for('main.index') }}">MoodLens</a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="{{ url_for('main.index') }}" class="{% if request.endpoint == 'main.index' %}active{% endif %}">Analyze</a>
-        <a href="{{ url_for('dashboard.index') }}" class="{% if request.endpoint == 'dashboard.index' %}active{% endif %}">Dashboard</a>
-        <a href="{{ url_for('history.index') }}" class="{% if request.endpoint and request.endpoint.startswith('history.') %}active{% endif %}">History</a>
-        <a href="{{ url_for('upload.index') }}" class="{% if request.endpoint == 'upload.index' %}active{% endif %}">CSV Upload</a>
+      <div class="nav-brand-row">
+        <a class="brand" href="{{ url_for('main.index') }}">
+          <span class="brand-mark" aria-hidden="true">ML</span>
+          <span>MoodLens</span>
+        </a>
+        <button
+          type="button"
+          class="nav-toggle"
+          aria-expanded="false"
+          aria-controls="primary-nav"
+          aria-label="Toggle navigation menu"
+        >
+          <span class="nav-toggle-bar"></span>
+          <span class="nav-toggle-bar"></span>
+          <span class="nav-toggle-bar"></span>
+        </button>
+      </div>
 
-        {% if current_user.is_authenticated %}
-          <span class="nav-user">{{ current_user.username }}</span>
-          <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-            <button type="submit" class="btn-nav-logout">Logout</button>
-          </form>
-        {% else %}
-          <a href="{{ url_for('auth.login') }}" class="{% if request.endpoint == 'auth.login' %}active{% endif %}">Login</a>
-          <a href="{{ url_for('auth.register') }}" class="nav-cta {% if request.endpoint == 'auth.register' %}active{% endif %}">Register</a>
-        {% endif %}
+      <nav id="primary-nav" class="nav-links" aria-label="Primary">
+        <div class="nav-group">
+          <a href="{{ url_for('main.index') }}" class="{% if request.endpoint == 'main.index' %}active{% endif %}">Analyze</a>
+          <a href="{{ url_for('dashboard.index') }}" class="{% if request.endpoint == 'dashboard.index' %}active{% endif %}">Dashboard</a>
+          <a href="{{ url_for('history.index') }}" class="{% if request.endpoint and request.endpoint.startswith('history.') %}active{% endif %}">History</a>
+          <a href="{{ url_for('upload.index') }}" class="{% if request.endpoint == 'upload.index' %}active{% endif %}">CSV Upload</a>
+        </div>
+
+        <div class="nav-auth">
+          {% if current_user.is_authenticated %}
+            <span class="nav-user">{{ current_user.username }}</span>
+            <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <button type="submit" class="btn-nav-logout">Logout</button>
+            </form>
+          {% else %}
+            <a href="{{ url_for('auth.login') }}" class="{% if request.endpoint == 'auth.login' %}active{% endif %}">Login</a>
+            <a href="{{ url_for('auth.register') }}" class="nav-cta {% if request.endpoint == 'auth.register' %}active{% endif %}">Register</a>
+          {% endif %}
+        </div>
       </nav>
     </div>
   </header>
@@ -33,9 +54,16 @@
   <main class="container main-content">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
-        <div class="flash-stack">
+        <div class="flash-stack" aria-live="polite">
           {% for category, message in messages %}
-            <div class="alert alert-{{ category }}" role="status">{{ message }}</div>
+            {% set alert_type = 'info' if category == 'message' else category %}
+            <div
+              class="alert alert-{{ alert_type }} flash-message"
+              role="{{ 'alert' if alert_type == 'error' else 'status' }}"
+            >
+              <span class="alert-text">{{ message }}</span>
+              <button type="button" class="alert-dismiss" aria-label="Dismiss notification">&times;</button>
+            </div>
           {% endfor %}
         </div>
       {% endif %}
@@ -45,8 +73,9 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container">
+    <div class="container footer-inner">
       <span>MoodLens • Flask + TextBlob Sentiment Analysis</span>
+      <span class="muted">Consistent polarity &amp; subjectivity scoring</span>
     </div>
   </footer>
 

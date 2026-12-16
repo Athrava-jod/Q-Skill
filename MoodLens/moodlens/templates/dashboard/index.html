@@ -26,9 +26,11 @@
     <div class="card kpi-card">
       <span class="metric-label">Total Analyses</span>
       <strong class="metric-value">{{ metrics.total_analyses }}</strong>
-      <span class="metric-hint">
-        {{ metrics.counts.Positive }} positive • {{ metrics.counts.Neutral }} neutral • {{ metrics.counts.Negative }} negative
-      </span>
+      <div class="label-pills" aria-label="Sentiment count breakdown">
+        <span class="badge badge-positive">{{ metrics.counts.Positive }} Positive</span>
+        <span class="badge badge-neutral">{{ metrics.counts.Neutral }} Neutral</span>
+        <span class="badge badge-negative">{{ metrics.counts.Negative }} Negative</span>
+      </div>
     </div>
 
     <div class="card kpi-card">

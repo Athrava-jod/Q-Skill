@@ -59,9 +59,11 @@
       <div class="card kpi-card">
         <span class="metric-label">Total Rows</span>
         <strong class="metric-value">{{ summary.total_rows }}</strong>
-        <span class="metric-hint">
-          {{ summary.counts.Positive }} positive • {{ summary.counts.Neutral }} neutral • {{ summary.counts.Negative }} negative
-        </span>
+        <div class="label-pills" aria-label="CSV sentiment breakdown">
+          <span class="badge badge-positive">{{ summary.counts.Positive }} Positive</span>
+          <span class="badge badge-neutral">{{ summary.counts.Neutral }} Neutral</span>
+          <span class="badge badge-negative">{{ summary.counts.Negative }} Negative</span>
+        </div>
       </div>
 
       <div class="card kpi-card">

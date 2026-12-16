@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Page Not Found (404) — MoodLens{% endblock %}
+
+{% block content %}
+<section class="card error-page" data-testid="error-404">
+  <span class="error-code">404</span>
+  <h1>Page not found</h1>
+  <p class="subtitle">
+    The page or analysis record you requested does not exist or may have been removed.
+  </p>
+  <div class="actions error-actions">
+    <a href="{{ url_for('main.index') }}" class="btn btn-primary">Go to Analyzer</a>
+    <a href="{{ url_for('history.index') }}" class="btn btn-secondary">View History</a>
+  </div>
+</section>
+{% endblock %}

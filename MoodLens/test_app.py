@@ -619,6 +619,65 @@ def test_csv_upload_results_summary_and_safe_download(app):
     assert parsed_rows[5][2] == "Skipped"
 
 
+def test_custom_404_and_500_pages_and_shared_ui(client):
+    # Custom 404 web page shares base navbar and returns 404
+    not_found_html = client.get("/nonexistent-route")
+    assert not_found_html.status_code == 404
+    assert b"Page not found" in not_found_html.data
+    assert b'aria-controls="primary-nav"' in not_found_html.data
+    assert b"Go to Analyzer" in not_found_html.data
+
+    # API 404 returns JSON
+    not_found_api = client.get("/api/nonexistent")
+    assert not_found_api.status_code == 404
+    assert not_found_api.get_json() == {"error": "Resource not found."}
+
+    # Custom 500 web page and API 500 JSON response
+    error_app = create_app(
+        "testing",
+        {
+            "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+            "PROPAGATE_EXCEPTIONS": False,
+        },
+    )
+
+    @error_app.get("/boom")
+    def trigger_boom():
+        raise RuntimeError("Simulated crash")
+
+    @error_app.get("/api/boom")
+    def trigger_api_boom():
+        raise RuntimeError("Simulated API crash")
+
+    with error_app.test_client() as error_client:
+        html_500 = error_client.get("/boom")
+        assert html_500.status_code == 500
+        assert b"Something went wrong" in html_500.data
+        assert b'aria-controls="primary-nav"' in html_500.data
+
+        api_500 = error_client.get("/api/boom")
+        assert api_500.status_code == 500
+        assert api_500.get_json() == {"error": "Internal server error."}
+
+
+def test_flash_messages_and_css_assets(client):
+    # Trigger a flash redirect via unauthenticated /history/ access
+    redirected = client.get("/history/", follow_redirects=True)
+    assert redirected.status_code == 200
+    assert b"flash-message" in redirected.data
+    assert b"alert-dismiss" in redirected.data
+    assert b"Please sign in to access this page." in redirected.data
+
+    # Verify CSS contains consistent label tokens and mobile media queries
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    css_text = css_res.data.decode("utf-8")
+    assert "--positive:" in css_text
+    assert "--negative:" in css_text
+    assert "--neutral:" in css_text
+    assert "@media (max-width: 768px)" in css_text
+
+
 @pytest.mark.parametrize(
     ("route", "expected_heading"),
     [

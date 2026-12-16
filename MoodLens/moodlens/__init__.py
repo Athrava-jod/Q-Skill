@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from flask import Flask, render_template, request
+from flask import Flask, jsonify, render_template, request
 
 from moodlens.blueprints import register_blueprints
 from moodlens.config import get_config, resolve_database_uri
@@ -48,6 +48,20 @@ def create_app(
         db.create_all()
 
     register_blueprints(app)
+
+    @app.errorhandler(404)
+    def handle_not_found(_error):
+        """Render custom 404 page for web routes or JSON for API paths."""
+        if request.path.startswith("/api/") or "/api/" in request.path:
+            return jsonify({"error": "Resource not found."}), 404
+        return render_template("errors/404.html"), 404
+
+    @app.errorhandler(500)
+    def handle_internal_error(_error):
+        """Render custom 500 page for web routes or JSON for API paths."""
+        if request.path.startswith("/api/") or "/api/" in request.path:
+            return jsonify({"error": "Internal server error."}), 500
+        return render_template("errors/500.html"), 500
 
     @app.errorhandler(413)
     def handle_request_entity_too_large(_error):

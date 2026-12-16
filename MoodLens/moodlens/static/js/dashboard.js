@@ -11,6 +11,15 @@ document.addEventListener("DOMContentLoaded", () => {
     return;
   }
 
+  const rootStyles = getComputedStyle(document.documentElement);
+  const cssColor = (varName, fallback) =>
+    rootStyles.getPropertyValue(varName).trim() || fallback;
+
+  const positiveColor = cssColor("--positive", "#15803d");
+  const negativeColor = cssColor("--negative", "#b91c1c");
+  const neutralColor = cssColor("--neutral", "#475569");
+  const primaryColor = cssColor("--primary", "#3b5bfd");
+
   const countsCanvas = document.getElementById("sentiment-counts-chart");
   if (countsCanvas) {
     new Chart(countsCanvas, {
@@ -24,7 +33,7 @@ document.addEventListener("DOMContentLoaded", () => {
               metrics.counts.Negative || 0,
               metrics.counts.Neutral || 0,
             ],
-            backgroundColor: ["#16a34a", "#dc2626", "#64748b"],
+            backgroundColor: [positiveColor, negativeColor, neutralColor],
             borderWidth: 2,
             borderColor: "#ffffff",
           },
@@ -52,7 +61,7 @@ document.addEventListener("DOMContentLoaded", () => {
           {
             label: "Average Polarity",
             data: metrics.trend.values || [],
-            borderColor: "#3b5bfd",
+            borderColor: primaryColor,
             backgroundColor: "rgba(59, 91, 253, 0.14)",
             fill: true,
             tension: 0.25,

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Server Error (500) — MoodLens{% endblock %}
+
+{% block content %}
+<section class="card error-page" data-testid="error-500">
+  <span class="error-code error-code-danger">500</span>
+  <h1>Something went wrong</h1>
+  <p class="subtitle">
+    An unexpected error occurred on our side. Please try again in a moment.
+  </p>
+  <div class="actions error-actions">
+    <a href="{{ url_for('main.index') }}" class="btn btn-primary">Return Home</a>
+    <a href="{{ url_for('dashboard.index') }}" class="btn btn-secondary">Open Dashboard</a>
+  </div>
+</section>
+{% endblock %}

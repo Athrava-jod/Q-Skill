@@ -1,4 +1,25 @@
 document.addEventListener("DOMContentLoaded", () => {
+  // Mobile navbar toggle
+  const navToggle = document.querySelector(".nav-toggle");
+  const primaryNav = document.getElementById("primary-nav");
+  if (navToggle && primaryNav) {
+    navToggle.addEventListener("click", () => {
+      const isOpen = primaryNav.classList.toggle("is-open");
+      navToggle.setAttribute("aria-expanded", String(isOpen));
+    });
+  }
+
+  // Dismissible flash notifications
+  document.querySelectorAll(".alert-dismiss").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const alertEl = btn.closest(".flash-message");
+      if (alertEl) {
+        alertEl.remove();
+      }
+    });
+  });
+
+  // Single-text analyzer character counter and clear button
   const textarea = document.getElementById("text-input");
   const charCount = document.getElementById("char-count");
   const clearBtn = document.getElementById("clear-btn");
