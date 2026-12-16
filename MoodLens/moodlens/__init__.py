@@ -3,13 +3,26 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from typing import Any
 
 from flask import Flask, jsonify, render_template, request
 
 from moodlens.blueprints import register_blueprints
-from moodlens.config import get_config, resolve_database_uri
+from moodlens.config import get_config, resolve_database_uri, resolve_secret_key
 from moodlens.extensions import db, init_extensions
+
+
+def _configure_runtime_paths() -> str | None:
+    """Return a writable instance path for serverless runtimes (e.g., Vercel)."""
+    if os.environ.get("VERCEL"):
+        tmp_root = tempfile.gettempdir()
+        os.environ.setdefault("NLTK_DATA", os.path.join(tmp_root, "nltk_data"))
+        os.makedirs(os.environ["NLTK_DATA"], exist_ok=True)
+        return os.environ.get("FLASK_INSTANCE_PATH") or os.path.join(
+            tmp_root, "moodlens-instance"
+        )
+    return os.environ.get("FLASK_INSTANCE_PATH")
 
 
 def create_app(
@@ -24,15 +37,18 @@ def create_app(
         config_override: Optional mapping of config keys to override after
             loading the base configuration class.
     """
+    instance_path = _configure_runtime_paths()
     app = Flask(
         __name__,
         template_folder="templates",
         static_folder="static",
+        instance_path=instance_path,
     )
     resolved_name = (config_name or os.environ.get("FLASK_ENV") or "development").lower()
     app.config.from_object(get_config(resolved_name))
 
     if resolved_name != "testing":
+        app.config["SECRET_KEY"] = resolve_secret_key()
         app.config["SQLALCHEMY_DATABASE_URI"] = resolve_database_uri()
 
     if config_override:

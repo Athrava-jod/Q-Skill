@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
-from typing import Type
+from typing import Any, Type
 
 DEFAULT_SQLITE_URI = "sqlite:///moodlens.db"
+DEFAULT_DEV_SECRET_KEY = "dev-moodlens-secret-key"
 
 
 def normalize_database_url(database_url: str | None, default: str = DEFAULT_SQLITE_URI) -> str:
@@ -28,11 +29,21 @@ def resolve_database_uri() -> str:
     return normalize_database_url(os.environ.get("DATABASE_URL"))
 
 
+def resolve_secret_key() -> str:
+    """Read ``SECRET_KEY`` from the environment or fall back to a local dev key."""
+    secret = os.environ.get("SECRET_KEY")
+    if secret and secret.strip():
+        return secret.strip()
+    return DEFAULT_DEV_SECRET_KEY
+
+
 class Config:
     """Base configuration shared across all environments."""
 
-    SECRET_KEY: str = os.environ.get("SECRET_KEY", "dev-moodlens-secret-key")
+    SECRET_KEY: str = resolve_secret_key()
     WTF_CSRF_ENABLED: bool = True
+    SESSION_COOKIE_HTTPONLY: bool = True
+    SESSION_COOKIE_SAMESITE: str = "Lax"
     POLARITY_THRESHOLD: float = 0.05
     MAX_CONTENT_LENGTH: int = 1 * 1024 * 1024  # 1 MB limit for CSV uploads
     MAX_CSV_UPLOAD_BYTES: int = 1 * 1024 * 1024
@@ -40,6 +51,7 @@ class Config:
     UPLOAD_EXTENSIONS: frozenset[str] = frozenset({".csv"})
     SQLALCHEMY_DATABASE_URI: str = resolve_database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS: bool = False
+    SQLALCHEMY_ENGINE_OPTIONS: dict[str, Any] = {"pool_pre_ping": True}
     HISTORY_PER_PAGE: int = 10
     TESTING: bool = False
     DEBUG: bool = False
@@ -62,6 +74,7 @@ class ProductionConfig(Config):
     """Production deployment configuration."""
 
     DEBUG: bool = False
+    SESSION_COOKIE_SECURE: bool = True
 
 
 CONFIG_MAP: dict[str, Type[Config]] = {

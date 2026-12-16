@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from datetime import datetime, timezone
 import io
+import os
 import re
 
 import pytest
@@ -100,6 +101,7 @@ def test_create_app_registers_expected_blueprints(app):
 
 def test_database_url_configuration(monkeypatch, tmp_path):
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("SECRET_KEY", raising=False)
     assert resolve_database_uri() == DEFAULT_SQLITE_URI
 
     monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/moodlens")
@@ -112,8 +114,27 @@ def test_database_url_configuration(monkeypatch, tmp_path):
 
     sqlite_file = tmp_path / "custom.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{sqlite_file.as_posix()}")
-    dev_app = create_app("development")
-    assert dev_app.config["SQLALCHEMY_DATABASE_URI"] == f"sqlite:///{sqlite_file.as_posix()}"
+    monkeypatch.setenv("SECRET_KEY", "prod-secret-value")
+    prod_app = create_app("production")
+    assert prod_app.config["SQLALCHEMY_DATABASE_URI"] == f"sqlite:///{sqlite_file.as_posix()}"
+    assert prod_app.config["SECRET_KEY"] == "prod-secret-value"
+    assert prod_app.config["SESSION_COOKIE_SECURE"] is True
+    assert prod_app.config["DEBUG"] is False
+
+
+def test_vercel_runtime_paths_and_api_entrypoint(monkeypatch, tmp_path):
+    from api.index import app as vercel_app
+
+    assert vercel_app is default_app
+
+    vercel_tmp = tmp_path / "vercel-instance"
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("FLASK_INSTANCE_PATH", str(vercel_tmp))
+    monkeypatch.delenv("NLTK_DATA", raising=False)
+
+    serverless_app = create_app("testing", {"SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:"})
+    assert serverless_app.instance_path == str(vercel_tmp)
+    assert "NLTK_DATA" in os.environ
 
 
 def test_classify_polarity_boundaries():
