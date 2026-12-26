@@ -122,6 +122,36 @@ def test_database_url_configuration(monkeypatch, tmp_path):
     assert prod_app.config["DEBUG"] is False
 
 
+def test_legacy_sentiment_records_table_migrates_user_id(tmp_path):
+    import sqlite3
+
+    legacy_db = tmp_path / "legacy.db"
+    conn = sqlite3.connect(legacy_db)
+    conn.execute(
+        """
+        CREATE TABLE sentiment_records (
+            id INTEGER PRIMARY KEY,
+            text TEXT NOT NULL,
+            label VARCHAR(20) NOT NULL,
+            polarity FLOAT NOT NULL,
+            subjectivity FLOAT NOT NULL,
+            created_at DATETIME NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    migrated_app = create_app(
+        "testing",
+        {"SQLALCHEMY_DATABASE_URI": f"sqlite:///{legacy_db.as_posix()}"},
+    )
+    with migrated_app.test_client() as migrated_client:
+        res = migrated_client.post("/api/analyze", json={"text": "hii"})
+        assert res.status_code == 200
+        assert res.get_json()["text"] == "hii"
+
+
 def test_vercel_runtime_paths_and_api_entrypoint(monkeypatch, tmp_path):
     from api.index import app as vercel_app
 

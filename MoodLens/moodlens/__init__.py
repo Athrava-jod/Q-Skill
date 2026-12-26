@@ -7,6 +7,7 @@ import tempfile
 from typing import Any
 
 from flask import Flask, jsonify, render_template, request
+from sqlalchemy import inspect, text
 
 from moodlens.blueprints import register_blueprints
 from moodlens.config import get_config, resolve_database_uri, resolve_secret_key
@@ -23,6 +24,29 @@ def _configure_runtime_paths() -> str | None:
             tmp_root, "moodlens-instance"
         )
     return os.environ.get("FLASK_INSTANCE_PATH")
+
+
+def _ensure_schema_migrations() -> None:
+    """Apply lightweight additive column migrations for existing databases."""
+    inspector = inspect(db.engine)
+    if "sentiment_records" not in inspector.get_table_names():
+        return
+
+    columns = {col["name"] for col in inspector.get_columns("sentiment_records")}
+    if "user_id" not in columns:
+        with db.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE sentiment_records "
+                    "ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_sentiment_records_user_id "
+                    "ON sentiment_records (user_id)"
+                )
+            )
 
 
 def create_app(
@@ -62,6 +86,7 @@ def create_app(
 
     with app.app_context():
         db.create_all()
+        _ensure_schema_migrations()
 
     register_blueprints(app)
 
