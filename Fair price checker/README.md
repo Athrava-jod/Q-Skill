@@ -1,0 +1,113 @@
+# Fair Price Checker — Bengaluru House Price Prediction
+
+A clean, leak-free Linear Regression project that estimates Bengaluru house prices (in **lakhs of rupees**) from the Kaggle **Bengaluru House Price Data** (`Bengaluru_House_Data.csv`) and serves interactive estimates in a Streamlit web app.
+
+> **Disclaimer:** Predictions are **estimates based on historical Kaggle listing data**, not live market appraisals or financial advice.
+
+---
+
+## 1. Problem Statement
+Homebuyers often struggle to tell whether an asking price is low, fair, or overpriced. This project builds an interpretable regression model that:
+- Predicts an estimated fair price (in lakhs of rupees) from `location`, `total_sqft`, `bhk`, and `bath`.
+- Reports a **typical error range** derived from 5-fold cross-validation (`± CV MAE`).
+- Classifies a user's asking price as **LOW**, **FAIR**, or **HIGH** relative to that range.
+
+---
+
+## 2. Project Structure
+```text
+Fair price checker/
+├── preprocessing.py           # Parsers, custom sklearn transformers & leak-free Pipeline
+├── train.py                   # Reproducible training, 5-fold CV, test evaluation, plots & export
+├── app.py                     # Streamlit web app ("Fair Price Checker")
+├── fair_price_checker.ipynb   # Thoroughly commented notebook (Stages 1–8)
+├── requirements.txt           # Python dependencies
+├── README.md                  # Documentation & results template
+├── VIVA_GUIDE.md              # Likely viva questions with concise answers
+└── (generated after running train.py or notebook with the CSV)
+    ├── models/
+    │   ├── fair_price_model.joblib
+    │   └── model_metadata.json
+    └── reports/
+        ├── cv_results.csv
+        ├── coefficients.csv
+        └── figures/
+```
+
+---
+
+## 3. Method & Leakage Prevention
+1. **Inspection first:** Check shape, column types, missingness, duplicates, and `total_sqft` formats before cleaning.
+2. **Deterministic row-level parsing (no leakage):**
+   - Drop exact duplicate rows before splitting (prevents identical listings in both train and test).
+   - Drop rows with missing or non-positive target `price`.
+   - Extract `bhk` from `size` (e.g., `"2 BHK"` → `2`, `"4 Bedroom"` → `4`, `"1 RK"` → `1`).
+   - Convert `total_sqft` to numeric square feet (plain numbers, midpoint of ranges like `"1000 - 1200"`, and unit conversions for `Sq. Meter`, `Sq. Yards`, `Perch`, `Acres`, `Cents`, `Guntha`, `Grounds`).
+   - Normalize whitespace in `location`.
+3. **80/20 Quantile-Stratified Split:** Split into training (80%) and untouched held-out test (20%) stratified by 5 price quantile bins.
+4. **Training-only outlier removal:**
+   - Domain sanity: remove `total_sqft / bhk < 300` and `bath > bhk + 2`.
+   - Statistical filter: temporarily compute `price_per_sqft` inside each **CV training fold only** and remove rows outside `mean ± 1 std` per location.
+   - `price_per_sqft` is **never** passed as a model input feature, and the **test set is never filtered by price**.
+5. **Scikit-learn `Pipeline` (`preprocessing.py`):**
+   - `location`: `SimpleImputer("Other")` → `RareLocationGrouper(min_count=10)` → `OneHotEncoder(handle_unknown="ignore")`
+   - `total_sqft`, `bhk`, `bath`: `SimpleImputer("median")` → `HousingFeatureEngineer` (`sqft_per_bhk`, `bath_per_bhk`) → `StandardScaler()`
+6. **Model comparison (5-fold CV on training data):**
+   - Baseline: `DummyRegressor(strategy="mean")`
+   - `LinearRegression` (raw without/with PPS filter, and `log1p`)
+   - `Ridge` (tuned `alpha`, raw vs `log1p`)
+   - `Lasso` (tuned `alpha`, raw vs `log1p`)
+   - Log-transformed models are evaluated *after* converting predictions back to lakhs via `expm1` (clipped safely to avoid float64 overflow).
+7. **Single test evaluation & interpretation:** Evaluate the winning CV model **once** on the untouched 20% test set, inspect residuals and tier-wise errors, and interpret coefficients without claiming causation.
+
+---
+
+## 4. Results (Populate After Running on the Real CSV)
+
+> **No results are fabricated in this README.** Run `python train.py` (or `fair_price_checker.ipynb`) with `Bengaluru_House_Data.csv`, then paste the actual printed metrics below.
+
+| Metric | Baseline (Mean) | Best Model (5-Fold CV) | Best Model (Untouched Test Set) |
+| :--- | :---: | :---: | :---: |
+| Selected Model | `DummyRegressor(mean)` | _pending run_ | _pending run_ |
+| MAE (lakhs) | _pending run_ | _pending run_ | _pending run_ |
+| RMSE (lakhs) | _pending run_ | _pending run_ | _pending run_ |
+| R² | _pending run_ | _pending run_ | _pending run_ |
+
+*(Exact values are also saved automatically to `models/model_metadata.json` and `reports/cv_results.csv`.)*
+
+---
+
+## 5. Limitations
+- **Outdated asking prices:** Dataset reflects historical Kaggle listing prices, not verified final sale deeds or current Bengaluru market rates.
+- **Missing real-world drivers:** No building age, floor number, builder reputation, exact street, metro distance, parking, facing, or furnishing details.
+- **Linear assumptions:** Linear regression struggles with non-linear luxury pricing and extreme extrapolation outside the training range.
+- **Multicollinearity:** `total_sqft`, `bhk`, `bath`, `sqft_per_bhk`, and `bath_per_bhk` are correlated, so individual coefficients should not be read as causal effects.
+- **Rare locations:** Neighborhoods with fewer than 10 training listings are collapsed into `"Other"`, which averages over diverse areas.
+
+---
+
+## 6. How to Run
+
+1. **Download the dataset** from Kaggle (*Bengaluru House Price Data*) and save `Bengaluru_House_Data.csv` in this folder.
+2. **Activate the virtual environment & install dependencies** (PowerShell):
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   ```
+3. **Train the model & generate figures** (choose either option):
+   - Script (recommended for quick reproducible runs):
+     ```powershell
+     python train.py
+     ```
+   - Interactive Notebook: open `fair_price_checker.ipynb` in Jupyter/VS Code and click **Run All**.
+4. **Launch the Streamlit app**:
+   ```powershell
+   streamlit run app.py
+   ```
+   Open the local URL shown in the terminal (usually `http://localhost:8501`).
+
+---
+
+## 7. Viva Preparation
+See [VIVA_GUIDE.md](VIVA_GUIDE.md) for concise, exam-ready viva questions and answers.
