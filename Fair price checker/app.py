@@ -149,10 +149,15 @@ def main() -> None:
         # Sanity warnings for unusual user inputs
         warnings_list = []
         sqft_per_bhk = total_sqft / max(bhk, 1)
-        if sqft_per_bhk < 300:
+        if sqft_per_bhk < 300 or sqft_per_bhk > 3000:
             warnings_list.append(
-                f"Area per bedroom is very low ({sqft_per_bhk:.0f} sq ft/BHK). "
-                "The model was trained without listings under 300 sq ft/BHK, so treat this estimate cautiously."
+                f"Area per bedroom ({sqft_per_bhk:.0f} sq ft/BHK) is outside the residential training scope "
+                "(300–3,000 sq ft/BHK). Treat this estimate cautiously."
+            )
+        if total_sqft < 300 or total_sqft > 10_000:
+            warnings_list.append(
+                f"Total area ({total_sqft:,.0f} sq ft) is outside the residential training scope "
+                "(300–10,000 sq ft). Linear models extrapolate poorly outside their training range."
             )
         if bath > bhk + 2:
             warnings_list.append(

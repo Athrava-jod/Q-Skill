@@ -62,18 +62,27 @@ Fair price checker/
 
 ---
 
-## 4. Results (Populate After Running on the Real CSV)
+## 4. Results (Actual Verified Run on `Bengaluru_House_Data.csv`)
 
-> **No results are fabricated in this README.** Run `python train.py` (or `fair_price_checker.ipynb`) with `Bengaluru_House_Data.csv`, then paste the actual printed metrics below.
+- **Raw dataset:** `13,320` rows × `9` columns
+- **Exact duplicates removed (pre-split):** `529` rows (`12,791` prepared)
+- **Target-free residential scope filter (input features only, zero `price` used):** removed `73` missing core features, `53` outside `300–10,000 sq ft` (e.g., `1 sq ft` typos and `30 Acres` = `1,306,800 sq ft` farmland plots), `731` outside `300–3,000 sq ft/BHK`, and `8` with `bath > bhk + 2` → **`11,926` residential rows** (`9,540` train / `2,386` untouched test)
+- **Known frequent locations (≥ 10 training listings):** `202` neighborhoods (others grouped into `"Other"`)
 
 | Metric | Baseline (Mean) | Best Model (5-Fold CV) | Best Model (Untouched Test Set) |
 | :--- | :---: | :---: | :---: |
-| Selected Model | `DummyRegressor(mean)` | _pending run_ | _pending run_ |
-| MAE (lakhs) | _pending run_ | _pending run_ | _pending run_ |
-| RMSE (lakhs) | _pending run_ | _pending run_ | _pending run_ |
-| R² | _pending run_ | _pending run_ | _pending run_ |
+| Selected Model | `DummyRegressor(mean)` | `Ridge(alpha=5.0) [raw, no PPS]` | `Ridge(alpha=5.0) [raw, no PPS]` |
+| MAE (lakhs) | `₹74.26` | `₹39.48 ± 0.70` | **`₹37.69`** |
+| RMSE (lakhs) | `₹144.06` | `₹92.71 ± 2.60` | **`₹77.76`** |
+| R² | `-0.0002` | `0.5783 ± 0.0681` | **`0.5636`** |
 
-*(Exact values are also saved automatically to `models/model_metadata.json` and `reports/cv_results.csv`.)*
+### Key Modeling Findings
+- **Log-target (`log1p(price)`) tradeoff:** Adding `log1p_sqft` prevented exponential blow-up on large homes. The lowest CV **MAE** model was `Ridge(alpha=1.0) [log1p, no PPS]` (`MAE = ₹35.52 L`), but `Ridge(alpha=5.0) [raw, no PPS]` won on CV **RMSE** (`₹92.71 L` vs `₹101.09 L`) and **R²** (`0.5783` vs `0.4955`). Because RMSE penalizes large squared misses on high-value listings more heavily, the raw-target Ridge model was selected.
+- **Why R² is ~0.56 (honest limitation):** With only 4 inputs (`location`, `total_sqft`, `bhk`, `bath`), a linear model cannot capture building age, builder reputation, floor, metro proximity, parking, furnishing, or sale year—so ~44% of price variance remains unexplained.
+- **Top price-raising factors (standardized / OHE):** `Malleshwaram (+₹159.9 L)`, `total_sqft (+₹142.6 L / SD)`, `Rajaji Nagar (+₹124.8 L)`, `Indira Nagar (+₹122.1 L)`, `Benson Town (+₹100.5 L)`.
+- **Top price-lowering factors:** `Chikka Tirupathi (-₹79.6 L)`, `Old Madras Road (-₹43.4 L)`, `Munnekollal (-₹42.5 L)`, `Iblur Village (-₹34.5 L)`.
+
+*(All raw numbers and plots are saved in `models/model_metadata.json`, `reports/cv_results.csv`, `reports/coefficients.csv`, and `reports/figures/`.)*
 
 ---
 

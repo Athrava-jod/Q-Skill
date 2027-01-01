@@ -35,6 +35,7 @@ from sklearn.model_selection import KFold, train_test_split
 
 from preprocessing import (
     RAW_FEATURE_COLUMNS,
+    apply_residential_scope_filter,
     build_model_pipeline,
     filter_training_outliers,
     prepare_base_dataframe,
@@ -242,10 +243,16 @@ def main() -> None:
     for k, v in prep_stats.items():
         print(f"  {k}: {v}")
 
+    # Target-free residential scope filter (NEVER reads price or price_per_sqft!)
+    df_scoped, scope_stats = apply_residential_scope_filter(df_prep)
+    print("\n--- Residential Domain Scope Filter (Target-Free, Input Features Only) ---")
+    for k, v in scope_stats.items():
+        print(f"  {k}: {v}")
+
     # Guarantee zero leakage: price_per_sqft is never a model input
     assert "price_per_sqft" not in RAW_FEATURE_COLUMNS
-    X = df_prep[RAW_FEATURE_COLUMNS].copy()
-    y = df_prep["price"].copy()
+    X = df_scoped[RAW_FEATURE_COLUMNS].copy()
+    y = df_scoped["price"].copy()
 
     # Quantile-stratified 80/20 split so train and test share similar price distributions
     price_bins = pd.qcut(y, q=5, labels=False, duplicates="drop")
@@ -258,21 +265,26 @@ def main() -> None:
     )
     print(f"\nSplit complete — Train: {len(X_train)} rows | Test (untouched): {len(X_test)} rows")
 
-    # Build candidate models (Baseline + Linear Regression + Ridge + Lasso, raw vs log1p)
+    # Build candidate models (Baseline + Linear Regression + Ridge + Lasso, raw vs log1p, PPS off/on)
     candidates = [
-        ("Baseline (Mean)", DummyRegressor(strategy="mean"), False, True),
-        ("LinearRegression (raw, no PPS filter)", LinearRegression(), False, False),
-        ("LinearRegression (raw)", LinearRegression(), False, True),
-        ("LinearRegression (log1p)", LinearRegression(), True, True),
+        ("Baseline (Mean)", DummyRegressor(strategy="mean"), False, False),
+        ("LinearRegression [raw, no PPS]", LinearRegression(), False, False),
+        ("LinearRegression [raw, PPS]", LinearRegression(), False, True),
+        ("LinearRegression [log1p, no PPS]", LinearRegression(), True, False),
+        ("LinearRegression [log1p, PPS]", LinearRegression(), True, True),
     ]
 
     for alpha in [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]:
-        candidates.append((f"Ridge(alpha={alpha}) [raw]", Ridge(alpha=alpha), False, True))
-        candidates.append((f"Ridge(alpha={alpha}) [log1p]", Ridge(alpha=alpha), True, True))
+        candidates.append((f"Ridge(alpha={alpha}) [raw, no PPS]", Ridge(alpha=alpha), False, False))
+        candidates.append((f"Ridge(alpha={alpha}) [raw, PPS]", Ridge(alpha=alpha), False, True))
+        candidates.append((f"Ridge(alpha={alpha}) [log1p, no PPS]", Ridge(alpha=alpha), True, False))
+        candidates.append((f"Ridge(alpha={alpha}) [log1p, PPS]", Ridge(alpha=alpha), True, True))
 
     for alpha in [0.001, 0.01, 0.05, 0.1, 0.5, 1.0]:
-        candidates.append((f"Lasso(alpha={alpha}) [raw]", Lasso(alpha=alpha, max_iter=15000, random_state=RANDOM_STATE), False, True))
-        candidates.append((f"Lasso(alpha={alpha}) [log1p]", Lasso(alpha=alpha, max_iter=15000, random_state=RANDOM_STATE), True, True))
+        candidates.append((f"Lasso(alpha={alpha}) [raw, no PPS]", Lasso(alpha=alpha, max_iter=15000, random_state=RANDOM_STATE), False, False))
+        candidates.append((f"Lasso(alpha={alpha}) [raw, PPS]", Lasso(alpha=alpha, max_iter=15000, random_state=RANDOM_STATE), False, True))
+        candidates.append((f"Lasso(alpha={alpha}) [log1p, no PPS]", Lasso(alpha=alpha, max_iter=15000, random_state=RANDOM_STATE), True, False))
+        candidates.append((f"Lasso(alpha={alpha}) [log1p, PPS]", Lasso(alpha=alpha, max_iter=15000, random_state=RANDOM_STATE), True, True))
 
     print(f"\nRunning {N_FOLDS}-fold cross-validation across {len(candidates)} candidate configurations...")
     kf = KFold(n_splits=N_FOLDS, shuffle=True, random_state=RANDOM_STATE)
@@ -301,6 +313,12 @@ def main() -> None:
 
     print("\n--- Top 10 Models by 5-Fold CV RMSE (lakhs) ---")
     print(cv_df.head(10)[["model_name", "cv_mae_mean", "cv_rmse_mean", "cv_rmse_std", "cv_r2_mean", "extreme_oof_preds"]].to_string(index=False))
+
+    best_mae_row = cv_df.sort_values("cv_mae_mean", ascending=True).iloc[0]
+    print(
+        f"\nNote (MAE vs RMSE tradeoff): Lowest CV MAE model is '{best_mae_row['model_name']}' "
+        f"(MAE={best_mae_row['cv_mae_mean']:.2f} L, RMSE={best_mae_row['cv_rmse_mean']:.2f} L, R²={best_mae_row['cv_r2_mean']:.4f})"
+    )
 
     # Choose best model strictly from CV RMSE (excluding baseline only if a real model beats it — naturally handled)
     best_row = cv_df.iloc[0]
@@ -402,6 +420,7 @@ def main() -> None:
         "raw_rows": int(prep_stats["raw_rows"]),
         "duplicates_removed": int(prep_stats["duplicates_removed"]),
         "invalid_price_removed": int(prep_stats["invalid_price_removed"]),
+        "scope_filter_stats": scope_stats,
         "train_rows_before_filter": int(len(X_train)),
         "train_rows_after_filter": int(len(X_train_clean)),
         "test_rows": int(len(X_test)),

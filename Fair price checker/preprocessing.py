@@ -294,11 +294,75 @@ class RareLocationGrouper(BaseEstimator, TransformerMixin):
         return np.array(["location"], dtype=object)
 
 
+def apply_residential_scope_filter(
+    df: pd.DataFrame,
+    min_total_sqft: float = 300.0,
+    max_total_sqft: float = 10_000.0,
+    min_sqft_per_bhk: float = 300.0,
+    max_sqft_per_bhk: float = 3_000.0,
+    max_extra_baths: float = 2.0,
+) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Restrict dataset to valid residential house/apartment scope using INPUT FEATURES ONLY.
+
+    Why this is leak-free:
+    - Never reads the target 'price' or 'price_per_sqft'.
+    - Removes impossible data-entry typos (e.g., 1 sq ft homes, 30-acre farmland plots
+      converted to 1,306,800 sq ft) and out-of-scope listings so a residential linear
+      model is evaluated honestly on actual homes.
+    """
+    work = df.copy()
+    stats = {"input_rows": int(len(work))}
+
+    sq = pd.to_numeric(work["total_sqft"], errors="coerce")
+    bk = pd.to_numeric(work["bhk"], errors="coerce")
+    ba = pd.to_numeric(work["bath"], errors="coerce")
+
+    missing_core = sq.isna() | bk.isna() | ba.isna()
+    stats["missing_core_features_removed"] = int(missing_core.sum())
+    work = work.loc[~missing_core].copy()
+
+    sq = pd.to_numeric(work["total_sqft"], errors="coerce")
+    bk = pd.to_numeric(work["bhk"], errors="coerce")
+    ba = pd.to_numeric(work["bath"], errors="coerce")
+
+    non_pos = (sq <= 0) | (bk <= 0) | (ba <= 0)
+    stats["non_positive_removed"] = int(non_pos.sum())
+    work = work.loc[~non_pos].copy()
+
+    sq = pd.to_numeric(work["total_sqft"], errors="coerce")
+    bk = pd.to_numeric(work["bhk"], errors="coerce")
+    ba = pd.to_numeric(work["bath"], errors="coerce")
+
+    out_of_area_bounds = (sq < min_total_sqft) | (sq > max_total_sqft)
+    stats["area_out_of_bounds_removed"] = int(out_of_area_bounds.sum())
+    work = work.loc[~out_of_area_bounds].copy()
+
+    sq = pd.to_numeric(work["total_sqft"], errors="coerce")
+    bk = pd.to_numeric(work["bhk"], errors="coerce")
+    ba = pd.to_numeric(work["bath"], errors="coerce")
+
+    bad_sqft_bhk = ((sq / bk) < min_sqft_per_bhk) | ((sq / bk) > max_sqft_per_bhk)
+    stats["sqft_per_bhk_removed"] = int(bad_sqft_bhk.sum())
+    work = work.loc[~bad_sqft_bhk].copy()
+
+    bk = pd.to_numeric(work["bhk"], errors="coerce")
+    ba = pd.to_numeric(work["bath"], errors="coerce")
+    excess_bath = ba > (bk + max_extra_baths)
+    stats["excess_bath_removed"] = int(excess_bath.sum())
+    work = work.loc[~excess_bath].copy()
+
+    stats["output_rows"] = int(len(work))
+    return work, stats
+
+
 class HousingFeatureEngineer(BaseEstimator, TransformerMixin):
-    """Create non-leaky physical ratio features from [total_sqft, bhk, bath].
+    """Create non-leaky physical ratio and log-area features from [total_sqft, bhk, bath].
 
     Output column order:
-    ['total_sqft', 'bhk', 'bath', 'sqft_per_bhk', 'bath_per_bhk']
+    ['total_sqft', 'log1p_sqft', 'bhk', 'bath', 'sqft_per_bhk', 'bath_per_bhk']
+
+    Adding log1p_sqft lets a log1p(price) linear model learn a power-law relationship
+    (price ∝ sqft^a) instead of exploding exponentially on larger homes.
     """
 
     def fit(self, X: Any, y: Any = None) -> "HousingFeatureEngineer":
@@ -312,15 +376,17 @@ class HousingFeatureEngineer(BaseEstimator, TransformerMixin):
         bhk = arr[:, 1]
         bath = arr[:, 2]
 
+        safe_sqft = np.maximum(total_sqft, 0.0)
+        log1p_sqft = np.log1p(safe_sqft)
         safe_bhk = np.maximum(bhk, 1.0)
         sqft_per_bhk = total_sqft / safe_bhk
         bath_per_bhk = bath / safe_bhk
 
-        return np.column_stack([total_sqft, bhk, bath, sqft_per_bhk, bath_per_bhk])
+        return np.column_stack([total_sqft, log1p_sqft, bhk, bath, sqft_per_bhk, bath_per_bhk])
 
     def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
         return np.array(
-            ["total_sqft", "bhk", "bath", "sqft_per_bhk", "bath_per_bhk"],
+            ["total_sqft", "log1p_sqft", "bhk", "bath", "sqft_per_bhk", "bath_per_bhk"],
             dtype=object,
         )
 
