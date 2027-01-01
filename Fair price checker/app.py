@@ -1,7 +1,7 @@
 """Streamlit web application: Fair Price Checker.
 
-A modern, easy-to-use Bengaluru house price estimator powered by the trained
-scikit-learn Pipeline saved by train.py or fair_price_checker.ipynb.
+Editorial architectural real-estate valuation studio for Bengaluru homes,
+powered by the trained scikit-learn Pipeline saved by train.py / notebook.
 
 Run with:
     streamlit run app.py
@@ -9,6 +9,7 @@ Run with:
 
 from __future__ import annotations
 
+import html
 import json
 from pathlib import Path
 
@@ -22,225 +23,512 @@ PROJECT_DIR = Path(__file__).resolve().parent
 MODEL_PATH = PROJECT_DIR / "models" / "fair_price_model.joblib"
 METADATA_PATH = PROJECT_DIR / "models" / "model_metadata.json"
 
-# Custom visual styling — clean fintech/real-estate aesthetic with safe contrast
-CUSTOM_CSS = """
+# Palette: Warm Bengaluru Terracotta, Obsidian Forest & Editorial Ivory
+EDITORIAL_CSS = """
 <style>
-    /* Tighten overall padding slightly for a crisp dashboard feel */
-    .block-container {
-        padding-top: 1.4rem;
-        padding-bottom: 2.5rem;
-        max-width: 1180px;
-    }
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;0,9..144,800;1,9..144,500&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
-    /* Hero banner */
-    .hero-card {
-        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%);
-        color: #f8fafc;
-        padding: 1.65rem 2rem;
-        border-radius: 18px;
-        margin-bottom: 1.25rem;
-        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
-    }
-    .hero-badge {
-        display: inline-block;
-        background: rgba(255, 255, 255, 0.16);
-        color: #e0f2fe;
-        font-size: 0.78rem;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        padding: 0.25rem 0.7rem;
-        border-radius: 999px;
-        margin-bottom: 0.6rem;
-    }
-    .hero-title {
-        font-size: 2.05rem;
-        font-weight: 800;
-        margin: 0;
-        line-height: 1.15;
-        color: #ffffff;
-    }
-    .hero-subtitle {
-        font-size: 0.98rem;
-        color: #dbeafe;
-        margin: 0.45rem 0 0.85rem 0;
-    }
-    .hero-disclaimer {
-        background: rgba(255, 255, 255, 0.12);
-        border-left: 3px solid #fbbf24;
-        padding: 0.55rem 0.85rem;
-        border-radius: 8px;
-        font-size: 0.84rem;
-        color: #f1f5f9;
-        line-height: 1.4;
-    }
+:root {
+    --canvas: #F5EFE6;
+    --surface: #FFFDF8;
+    --surface-soft: #EFE7DA;
+    --ink: #16211D;
+    --ink-muted: #5C635D;
+    --line: #DBD0C0;
+    --terracotta: #C2512D;
+    --terracotta-soft: #FBE9E2;
+    --forest: #1C5D47;
+    --forest-soft: #E3F0EB;
+    --brass: #9C7A3C;
+    --brass-soft: #F5EFE0;
+}
 
-    /* Verdict cards */
-    .verdict-card {
-        border-radius: 16px;
-        padding: 1.25rem 1.4rem;
-        margin-bottom: 1rem;
-        border: 1px solid transparent;
-    }
-    .verdict-low {
-        background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-        border-color: #6ee7b7;
-        color: #064e3b;
-    }
-    .verdict-fair {
-        background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-        border-color: #93c5fd;
-        color: #1e3a8a;
-    }
-    .verdict-high {
-        background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-        border-color: #fca5a5;
-        color: #7f1d1d;
-    }
-    .verdict-tag {
-        display: inline-block;
-        font-size: 0.74rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        padding: 0.2rem 0.6rem;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.72);
-        margin-bottom: 0.45rem;
-    }
-    .verdict-heading {
-        font-size: 1.45rem;
-        font-weight: 800;
-        margin: 0.1rem 0 0.25rem 0;
-    }
-    .verdict-body {
-        font-size: 0.92rem;
-        margin: 0;
-        opacity: 0.92;
-    }
+/* App canvas & typography */
+.stApp {
+    background-color: var(--canvas) !important;
+    background-image:
+        radial-gradient(circle at 12% 8%, rgba(194, 81, 45, 0.055), transparent 36%),
+        radial-gradient(circle at 88% 12%, rgba(28, 93, 71, 0.065), transparent 34%);
+    color: var(--ink) !important;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
 
-    /* KPI metric cards */
-    .kpi-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.85rem;
-        margin-bottom: 1rem;
-    }
-    .kpi-card {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 14px;
-        padding: 0.95rem 1.05rem;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
-    }
-    .kpi-label {
-        font-size: 0.78rem;
-        font-weight: 600;
-        color: #64748b;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-        margin-bottom: 0.28rem;
-    }
-    .kpi-value {
-        font-size: 1.38rem;
-        font-weight: 800;
-        color: #0f172a;
-        line-height: 1.2;
-    }
-    .kpi-sub {
-        font-size: 0.8rem;
-        color: #475569;
-        margin-top: 0.2rem;
-    }
+/* Hide default chrome noise */
+#MainMenu, footer { visibility: hidden; }
+header[data-testid="stHeader"] { background: transparent !important; }
 
-    /* Inline status pills */
-    .info-pill {
-        display: inline-block;
-        padding: 0.24rem 0.65rem;
-        border-radius: 999px;
-        font-size: 0.8rem;
-        font-weight: 600;
-        margin: 0.2rem 0.25rem 0.2rem 0;
-        background: #f1f5f9;
-        color: #334155;
-        border: 1px solid #cbd5e1;
-    }
-    .pill-good {
-        background: #ecfdf5;
-        color: #065f46;
-        border-color: #a7f3d0;
-    }
-    .pill-warn {
-        background: #fffbeb;
-        color: #92400e;
-        border-color: #fcd34d;
-    }
-    .section-title {
-        font-size: 1.08rem;
-        font-weight: 700;
-        margin: 0.2rem 0 0.6rem 0;
-    }
-    .subtle-note {
-        font-size: 0.82rem;
-        color: #64748b;
-        margin-top: -0.3rem;
-        margin-bottom: 0.6rem;
-    }
+.block-container {
+    padding-top: 1.15rem !important;
+    padding-bottom: 3rem !important;
+    max-width: 1220px !important;
+}
 
-    @media (max-width: 720px) {
-        .kpi-grid {
-            grid-template-columns: 1fr;
-        }
-        .hero-card {
-            padding: 1.25rem 1.25rem;
-        }
-        .hero-title {
-            font-size: 1.6rem;
-        }
-    }
+/* Masthead */
+.masthead {
+    border-top: 2px solid var(--ink);
+    border-bottom: 1px solid var(--line);
+    padding: 1.1rem 0 1.25rem 0;
+    margin-bottom: 1.35rem;
+}
+.masthead-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-bottom: 0.65rem;
+}
+.masthead-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--terracotta);
+    margin-right: 0.45rem;
+    vertical-align: middle;
+}
+.masthead-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+.masthead-title {
+    font-family: 'Fraunces', Georgia, serif !important;
+    font-size: clamp(2.15rem, 4.2vw, 3.25rem);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 0.98;
+    color: var(--ink) !important;
+    margin: 0;
+}
+.masthead-title em {
+    color: var(--terracotta);
+    font-style: italic;
+    font-weight: 500;
+}
+.masthead-sub {
+    font-size: 0.96rem;
+    color: var(--ink-muted);
+    max-width: 410px;
+    line-height: 1.48;
+    margin: 0;
+    text-align: right;
+}
+.disclaimer-strip {
+    margin-top: 0.95rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3.5px solid var(--brass);
+    border-radius: 6px;
+    padding: 0.55rem 0.9rem;
+    font-size: 0.81rem;
+    color: var(--ink-muted);
+    line-height: 1.4;
+}
+.disclaimer-strip strong { color: var(--ink); }
+
+/* Quick preset label */
+.eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin: 0 0 0.45rem 0;
+}
+
+/* Buttons styled like architectural index chips */
+div.stButton > button {
+    background: var(--surface) !important;
+    color: var(--ink) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 999px !important;
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    font-size: 0.82rem !important;
+    font-weight: 600 !important;
+    padding: 0.5rem 0.95rem !important;
+    transition: all 0.18s ease !important;
+    box-shadow: none !important;
+}
+div.stButton > button:hover {
+    border-color: var(--ink) !important;
+    background: var(--ink) !important;
+    color: #FFFDF8 !important;
+    transform: translateY(-1px);
+}
+
+/* Styled input studio card */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background: var(--surface) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 10px 30px rgba(22, 33, 29, 0.045) !important;
+}
+div[data-testid="stVerticalBlockBorderWrapper"] label,
+div[data-testid="stVerticalBlockBorderWrapper"] .stMarkdown p {
+    color: var(--ink) !important;
+}
+
+/* Input widgets inside studio */
+div[data-baseweb="select"] > div,
+div[data-testid="stNumberInput"] input {
+    background: #FBF8F1 !important;
+    color: var(--ink) !important;
+    border-color: var(--line) !important;
+    border-radius: 10px !important;
+    font-weight: 500 !important;
+}
+div[data-baseweb="select"] > div:focus-within,
+div[data-testid="stNumberInput"] input:focus {
+    border-color: var(--terracotta) !important;
+    box-shadow: 0 0 0 1px var(--terracotta) !important;
+}
+
+/* Editorial Certificate / Valuation Hero Card */
+.certificate {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 1.55rem 1.75rem 1.45rem 1.75rem;
+    box-shadow: 0 14px 34px rgba(22, 33, 29, 0.06);
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 1rem;
+}
+.certificate-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding-bottom: 1.05rem;
+    border-bottom: 1px dashed var(--line);
+}
+.cert-kicker {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-bottom: 0.3rem;
+}
+.cert-hero-price {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: clamp(2.4rem, 4.5vw, 3.3rem);
+    font-weight: 800;
+    color: var(--ink);
+    line-height: 1.0;
+    letter-spacing: -0.02em;
+    margin: 0;
+}
+.cert-hero-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem;
+    color: var(--ink-muted);
+    margin-top: 0.35rem;
+}
+
+/* Stamp badge */
+.stamp {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 122px;
+    padding: 0.62rem 0.95rem;
+    border-radius: 12px;
+    border: 2px solid;
+    transform: rotate(-2deg);
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+}
+.stamp-low {
+    background: var(--forest-soft);
+    border-color: var(--forest);
+    color: var(--forest);
+}
+.stamp-fair {
+    background: var(--brass-soft);
+    border-color: var(--brass);
+    color: #6B501E;
+}
+.stamp-high {
+    background: var(--terracotta-soft);
+    border-color: var(--terracotta);
+    color: #8E351A;
+}
+.stamp-main {
+    font-size: 0.98rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1.1;
+}
+.stamp-sub {
+    font-size: 0.7rem;
+    font-weight: 600;
+    margin-top: 0.2rem;
+    opacity: 0.9;
+}
+
+.cert-verdict-line {
+    margin: 1rem 0 0.85rem 0;
+    font-size: 0.94rem;
+    line-height: 1.5;
+    color: var(--ink);
+}
+.cert-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.95rem;
+    padding-top: 0.95rem;
+    border-top: 1px solid #EAE2D5;
+}
+.cert-stat-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-bottom: 0.2rem;
+}
+.cert-stat-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--ink);
+}
+.cert-stat-note {
+    font-size: 0.75rem;
+    color: var(--ink-muted);
+    margin-top: 0.1rem;
+}
+
+/* Blueprint Property Ticket (left column live summary) */
+.blueprint-card {
+    background: #16211D;
+    color: #F5EFE6;
+    border-radius: 14px;
+    padding: 1rem 1.15rem;
+    margin-top: 0.9rem;
+    font-family: 'JetBrains Mono', monospace;
+    position: relative;
+}
+.bp-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+.bp-loc {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 1.18rem;
+    font-weight: 700;
+    color: #FFFDF8;
+    margin-bottom: 0.55rem;
+}
+.bp-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.45rem;
+    padding-top: 0.6rem;
+    border-top: 1px dashed rgba(245, 239, 230, 0.22);
+    font-size: 0.74rem;
+}
+.bp-k { color: rgba(245, 239, 230, 0.58); font-size: 0.64rem; letter-spacing: 0.08em; }
+.bp-v { color: #FFFDF8; font-weight: 600; font-size: 0.85rem; margin-top: 0.12rem; }
+.bp-warn { color: #F5C36A; }
+.bp-good { color: #8CE0BE; }
+
+/* Custom Tabs */
+div[data-baseweb="tab-list"] {
+    gap: 1.4rem !important;
+    border-bottom: 1px solid var(--line) !important;
+    margin-bottom: 0.9rem !important;
+}
+button[data-baseweb="tab"] {
+    background: transparent !important;
+    color: var(--ink-muted) !important;
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    font-weight: 600 !important;
+    font-size: 0.92rem !important;
+    padding: 0.55rem 0.15rem !important;
+    border: none !important;
+}
+button[data-baseweb="tab"][aria-selected="true"] {
+    color: var(--ink) !important;
+    border-bottom: 2.5px solid var(--terracotta) !important;
+}
+
+/* Crisp CSS comparison bars */
+.cmp-wrap {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 1.25rem 1.4rem;
+    box-shadow: 0 8px 24px rgba(22, 33, 29, 0.04);
+}
+.cmp-row {
+    display: grid;
+    grid-template-columns: 148px 1fr 82px;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0.62rem 0;
+}
+.cmp-label {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cmp-track {
+    position: relative;
+    height: 18px;
+    background: #EFE7DA;
+    border-radius: 999px;
+    overflow: visible;
+}
+.cmp-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: #9CA69F;
+    transition: width 0.35s ease;
+}
+.cmp-fill-active {
+    background: linear-gradient(90deg, #1C5D47 0%, #2B7E62 100%);
+}
+.cmp-pin {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: var(--terracotta);
+}
+.cmp-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--ink);
+    text-align: right;
+}
+
+/* Negotiation table */
+.neg-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+.neg-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 0.95rem 1rem;
+    box-shadow: 0 6px 18px rgba(22, 33, 29, 0.035);
+}
+.neg-card-best {
+    background: var(--forest-soft);
+    border-color: var(--forest);
+}
+.neg-pct {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--terracotta);
+    text-transform: uppercase;
+}
+.neg-price {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 1.48rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 0.25rem 0 0.1rem 0;
+}
+.neg-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--ink-muted);
+}
+
+/* Metrics panel */
+.metric-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+.metric-tile {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+}
+.metric-k {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+}
+.metric-v {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-top: 0.2rem;
+}
+.metric-s {
+    font-size: 0.76rem;
+    color: var(--ink-muted);
+    margin-top: 0.1rem;
+}
+
+@media (max-width: 760px) {
+    .masthead-sub { text-align: left; }
+    .cert-stats, .neg-grid, .metric-row { grid-template-columns: 1fr 1fr; }
+    .cmp-row { grid-template-columns: 112px 1fr 68px; }
+}
 </style>
 """
 
 
-def format_lakhs_short(value_lakhs: float) -> str:
-    """Compact rupee formatting in lakhs (or crores when >= 100 L)."""
-    if value_lakhs >= 100:
-        return f"₹{value_lakhs:,.1f} L"
-    return f"₹{value_lakhs:,.1f} L"
+def render_html(markup: str) -> None:
+    """Render compact HTML without accidental markdown code-block indentation."""
+    compact = "\n".join(line.strip() for line in markup.splitlines() if line.strip())
+    st.markdown(compact, unsafe_allow_html=True)
 
 
-def format_crore_sub(value_lakhs: float) -> str:
-    """Secondary crore/INR label for intuitive reading."""
+def format_crore_text(value_lakhs: float) -> str:
     if value_lakhs >= 100:
-        return f"≈ ₹{value_lakhs / 100:,.2f} Crore"
-    return f"≈ ₹{value_lakhs * 100_000:,.0f}"
+        return f"₹{value_lakhs / 100:,.2f} Crore"
+    return f"₹{value_lakhs * 100_000:,.0f}"
 
 
 @st.cache_resource
 def load_artifacts():
-    """Load trained pipeline and metadata once and cache across interactions."""
     model = joblib.load(MODEL_PATH)
     metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
     return model, metadata
 
 
 def predict_single(model, location: str, total_sqft: float, bhk: float, bath: float) -> float:
-    """Run prediction through the saved scikit-learn Pipeline."""
-    input_df = pd.DataFrame(
-        [
-            {
-                "location": location,
-                "total_sqft": float(total_sqft),
-                "bhk": float(bhk),
-                "bath": float(bath),
-            }
-        ]
+    df = pd.DataFrame(
+        [{"location": location, "total_sqft": float(total_sqft), "bhk": float(bhk), "bath": float(bath)}]
     )
-    return float(model.predict(input_df)[0])
+    return float(model.predict(df)[0])
 
 
 def apply_preset(location: str, total_sqft: int, bhk: int, bath: int, asking_price: float) -> None:
-    """Update form widget values cleanly inside an on_click callback."""
     st.session_state["input_location"] = location
     st.session_state["input_sqft"] = int(total_sqft)
     st.session_state["input_bhk"] = int(bhk)
@@ -248,78 +536,62 @@ def apply_preset(location: str, total_sqft: int, bhk: int, bath: int, asking_pri
     st.session_state["input_asking"] = float(asking_price)
 
 
-def build_gauge_chart(
-    predicted: float,
-    asking: float,
-    low_bound: float,
-    high_bound: float,
-) -> plt.Figure:
-    """Draw a polished 3-zone (Low / Fair / High) horizontal price gauge."""
-    axis_min = max(0.0, min(low_bound, asking, predicted) - max(25.0, (high_bound - low_bound) * 0.45))
-    axis_max = max(high_bound, asking, predicted) + max(25.0, (high_bound - low_bound) * 0.45)
+def build_svg_gauge(predicted: float, asking: float, low_bound: float, high_bound: float) -> str:
+    """Return a retina-sharp inline SVG valuation ruler (Low / Fair / High)."""
+    span_base = max(high_bound - low_bound, 25.0)
+    axis_min = max(0.0, min(low_bound, asking, predicted) - span_base * 0.45)
+    axis_max = max(high_bound, asking, predicted) + span_base * 0.45
+    total = max(axis_max - axis_min, 1.0)
 
-    fig, ax = plt.subplots(figsize=(8.0, 2.55))
-    fig.patch.set_facecolor("#ffffff")
-    ax.set_facecolor("#ffffff")
+    def x_pct(val: float) -> float:
+        return max(3.0, min(97.0, ((val - axis_min) / total) * 100.0))
 
-    y_bar = 0.0
-    h = 0.36
+    x_low = x_pct(low_bound)
+    x_high = x_pct(high_bound)
+    x_pred = x_pct(predicted)
+    x_ask = x_pct(asking)
 
-    # Three color-coded zones
-    if low_bound > axis_min:
-        ax.barh(y_bar, low_bound - axis_min, left=axis_min, height=h, color="#d1fae5", edgecolor="none")
-    ax.barh(y_bar, high_bound - low_bound, left=low_bound, height=h, color="#bfdbfe", edgecolor="#2563eb", linewidth=1.3)
-    if axis_max > high_bound:
-        ax.barh(y_bar, axis_max - high_bound, left=high_bound, height=h, color="#fee2e2", edgecolor="none")
+    # Convert to SVG viewBox (0..680)
+    W = 680.0
+    p_low = x_low * W / 100.0
+    p_high = x_high * W / 100.0
+    p_pred = x_pred * W / 100.0
+    p_ask = x_ask * W / 100.0
 
-    # Zone labels centered subtly inside segments
-    if low_bound - axis_min > (axis_max - axis_min) * 0.11:
-        ax.text((axis_min + low_bound) / 2, y_bar, "LOW", ha="center", va="center", fontsize=8.5, fontweight="bold", color="#065f46")
-    ax.text((low_bound + high_bound) / 2, y_bar, "FAIR ZONE", ha="center", va="center", fontsize=8.5, fontweight="bold", color="#1e3a8a")
-    if axis_max - high_bound > (axis_max - axis_min) * 0.11:
-        ax.text((high_bound + axis_max) / 2, y_bar, "HIGH", ha="center", va="center", fontsize=8.5, fontweight="bold", color="#991b1b")
+    # Clamp label x positions inside viewBox so text never clips at edges
+    ask_lx = max(68.0, min(W - 68.0, p_ask))
+    pred_lx = max(64.0, min(W - 64.0, p_pred))
 
-    # Predicted marker (vertical line + diamond below)
-    ax.plot([predicted, predicted], [y_bar - 0.25, y_bar + 0.25], color="#1d4ed8", linewidth=2.6, zorder=4)
-    ax.text(
-        predicted,
-        y_bar - 0.34,
-        f"Estimated Fair\n₹{predicted:,.1f} L",
-        ha="center",
-        va="top",
-        fontsize=8.6,
-        fontweight="bold",
-        color="#1d4ed8",
+    return (
+        f'<svg viewBox="0 0 680 128" width="100%" xmlns="http://www.w3.org/2000/svg" '
+        'style="display:block; margin-top:0.2rem;">'
+        '<defs>'
+        '<pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
+        '<line x1="0" y1="0" x2="0" y2="8" stroke="#9C7A3C" stroke-width="1.2" stroke-opacity="0.28"/>'
+        '</pattern>'
+        '</defs>'
+        # Track background zones
+        f'<rect x="16" y="48" width="{max(0.0, p_low - 16):.1f}" height="24" rx="12" fill="#E3F0EB"/>'
+        f'<rect x="{p_high:.1f}" y="48" width="{max(0.0, 664 - p_high):.1f}" height="24" rx="12" fill="#FBE9E2"/>'
+        f'<rect x="{p_low:.1f}" y="48" width="{max(2.0, p_high - p_low):.1f}" height="24" fill="#F5EFE0"/>'
+        f'<rect x="{p_low:.1f}" y="48" width="{max(2.0, p_high - p_low):.1f}" height="24" fill="url(#hatch)" stroke="#9C7A3C" stroke-width="1.4"/>'
+        # Zone captions inside bar
+        f'<text x="{(p_low + p_high) / 2:.1f}" y="64" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="#6B501E" letter-spacing="1">FAIR RANGE</text>'
+        # Asking pin (top, terracotta)
+        f'<line x1="{p_ask:.1f}" y1="31" x2="{p_ask:.1f}" y2="76" stroke="#C2512D" stroke-width="2" stroke-dasharray="3,2"/>'
+        f'<polygon points="{p_ask:.1f},44 {p_ask - 6:.1f},32 {p_ask + 6:.1f},32" fill="#C2512D"/>'
+        f'<text x="{ask_lx:.1f}" y="22" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="#C2512D">ASKING ₹{asking:,.1f}L</text>'
+        # Estimated fair marker (solid obsidian-forest stem)
+        f'<line x1="{p_pred:.1f}" y1="42" x2="{p_pred:.1f}" y2="86" stroke="#16211D" stroke-width="3" stroke-linecap="round"/>'
+        f'<circle cx="{p_pred:.1f}" cy="60" r="6" fill="#16211D" stroke="#FFFDF8" stroke-width="2"/>'
+        f'<text x="{pred_lx:.1f}" y="103" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#16211D">EST. ₹{predicted:,.1f}L</text>'
+        # Range end ticks
+        f'<text x="{max(28.0, p_low):.1f}" y="120" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#5C635D">₹{low_bound:,.0f}L</text>'
+        f'<text x="{min(652.0, p_high):.1f}" y="120" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#5C635D">₹{high_bound:,.0f}L</text>'
+        '<text x="20" y="92" text-anchor="start" font-family="JetBrains Mono, monospace" font-size="8.8" fill="#1C5D47" font-weight="700">LOW</text>'
+        '<text x="660" y="92" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="8.8" fill="#C2512D" font-weight="700">HIGH</text>'
+        '</svg>'
     )
-
-    # Asking price marker (circle pin above — offset slightly vertically if very close to predicted)
-    ax.scatter([asking], [y_bar + 0.22], s=135, marker="v", color="#ea580c", edgecolor="#ffffff", linewidth=1.3, zorder=6)
-    ax.plot([asking, asking], [y_bar - 0.18, y_bar + 0.18], color="#ea580c", linestyle=":", linewidth=1.6, zorder=5)
-    ax.text(
-        asking,
-        y_bar + 0.34,
-        f"Asking Price: ₹{asking:,.1f} L",
-        ha="center",
-        va="bottom",
-        fontsize=8.8,
-        fontweight="bold",
-        color="#c2410c",
-    )
-
-    # Bound ticks
-    ax.text(low_bound, y_bar - 0.22, f"₹{low_bound:,.0f}", ha="center", va="top", fontsize=7.6, color="#475569")
-    ax.text(high_bound, y_bar - 0.22, f"₹{high_bound:,.0f}", ha="center", va="top", fontsize=7.6, color="#475569")
-
-    ax.set_xlim(axis_min, axis_max)
-    ax.set_ylim(-0.78, 0.72)
-    ax.set_yticks([])
-    ax.set_xlabel("Price (Lakhs of ₹)", fontsize=9, color="#475569", labelpad=6)
-    ax.tick_params(axis="x", colors="#475569", labelsize=8.5)
-    for spine in ["top", "right", "left"]:
-        ax.spines[spine].set_visible(False)
-    ax.spines["bottom"].set_color("#cbd5e1")
-    plt.tight_layout(pad=0.6)
-    return fig
 
 
 def build_area_curve_chart(
@@ -332,11 +604,9 @@ def build_area_curve_chart(
     asking_price: float,
     typical_error: float,
 ) -> plt.Figure:
-    """Plot how estimated price scales with square footage for the chosen location & BHK."""
     min_a = max(350, int(bhk * 300))
-    max_a = max(4000, int(selected_sqft * 1.35))
-    max_a = min(max_a, 10000)
-    areas = np.linspace(min_a, max_a, 45)
+    max_a = min(10000, max(4000, int(selected_sqft * 1.35)))
+    areas = np.linspace(min_a, max_a, 50)
 
     batch = pd.DataFrame(
         {
@@ -350,27 +620,30 @@ def build_area_curve_chart(
     low = np.maximum(0.0, preds - typical_error)
     high = preds + typical_error
 
-    fig, ax = plt.subplots(figsize=(7.6, 3.3))
-    fig.patch.set_facecolor("#ffffff")
-    ax.set_facecolor("#f8fafc")
+    fig, ax = plt.subplots(figsize=(8.2, 3.45))
+    fig.patch.set_facecolor("#FFFDF8")
+    ax.set_facecolor("#FFFDF8")
 
-    ax.fill_between(areas, low, high, color="#bfdbfe", alpha=0.45, label=f"Typical Range (± ₹{typical_error:,.1f} L)")
-    ax.plot(areas, preds, color="#1d4ed8", linewidth=2.3, label=f"{location} ({bhk} BHK) estimate")
-    ax.scatter([selected_sqft], [selected_pred], color="#1d4ed8", s=85, zorder=5, edgecolor="white", linewidth=1.4, label="Your estimate")
-    ax.scatter([selected_sqft], [asking_price], color="#ea580c", s=95, marker="D", zorder=6, edgecolor="white", linewidth=1.2, label="Your asking price")
+    ax.fill_between(areas, low, high, color="#F5EFE0", alpha=0.9, label=f"Fair band (± ₹{typical_error:,.1f} L)")
+    ax.plot(areas, preds, color="#1C5D47", linewidth=2.6, label=f"{location} · {bhk} BHK curve")
+    ax.scatter([selected_sqft], [selected_pred], color="#16211D", s=95, zorder=5, edgecolor="#FFFDF8", linewidth=1.8, label=f"Estimate (₹{selected_pred:,.1f} L)")
+    ax.scatter([selected_sqft], [asking_price], color="#C2512D", s=110, marker="D", zorder=6, edgecolor="#FFFDF8", linewidth=1.5, label=f"Asking (₹{asking_price:,.1f} L)")
 
-    ax.set_xlabel("Total Area (sq ft)", fontsize=9, color="#334155")
-    ax.set_ylabel("Price (Lakhs of ₹)", fontsize=9, color="#334155")
-    ax.set_title(f"Price vs. Area Curve — {location} ({bhk} BHK, {bath} Bath)", fontsize=10.5, fontweight="bold", color="#0f172a", pad=10)
-    ax.grid(True, linestyle="--", alpha=0.45, color="#cbd5e1")
-    ax.legend(frameon=True, facecolor="#ffffff", edgecolor="#e2e8f0", fontsize=8.2)
-    for spine in ["top", "right"]:
-        ax.spines[spine].set_visible(False)
+    ax.set_title(f"How Price Scales With Area in {location}", loc="left", fontsize=12, fontweight="bold", color="#16211D", pad=12, family="serif")
+    ax.set_xlabel("Total Area (sq ft)", fontsize=9, color="#5C635D", labelpad=6)
+    ax.set_ylabel("Price (Lakhs ₹)", fontsize=9, color="#5C635D", labelpad=6)
+    ax.grid(axis="y", color="#E6DCCD", linewidth=0.9, linestyle="--")
+    ax.tick_params(colors="#5C635D", labelsize=8.5)
+    ax.legend(frameon=True, facecolor="#FFFDF8", edgecolor="#DBD0C0", fontsize=8.2, loc="upper left")
+    for s in ["top", "right"]:
+        ax.spines[s].set_visible(False)
+    for s in ["left", "bottom"]:
+        ax.spines[s].set_color("#DBD0C0")
     plt.tight_layout()
     return fig
 
 
-def build_location_comparison_chart(
+def build_location_bars_html(
     model,
     selected_loc: str,
     known_locations: list[str],
@@ -378,13 +651,11 @@ def build_location_comparison_chart(
     bhk: int,
     bath: int,
     asking_price: float,
-) -> plt.Figure:
-    """Compare predicted fair price for the exact same property across Bengaluru areas."""
+) -> str:
     benchmarks = ["Electronic City", "Yelahanka", "Whitefield", "Koramangala", "Indira Nagar", "Malleshwaram"]
     chosen = [loc for loc in benchmarks if loc in known_locations]
     if selected_loc not in chosen:
         chosen.append(selected_loc)
-    # Keep at most 7 clean bars
     chosen = chosen[:7]
 
     batch = pd.DataFrame(
@@ -397,66 +668,96 @@ def build_location_comparison_chart(
     )
     preds = np.maximum(0.0, model.predict(batch))
     df_cmp = pd.DataFrame({"location": chosen, "pred": preds}).sort_values("pred", ascending=True)
+    max_val = max(float(df_cmp["pred"].max()), float(asking_price), 1.0) * 1.08
+    pin_pct = max(0.0, min(100.0, (asking_price / max_val) * 100.0))
 
-    colors = ["#1d4ed8" if loc == selected_loc else "#94a3b8" for loc in df_cmp["location"]]
-    fig, ax = plt.subplots(figsize=(7.6, 3.4))
-    fig.patch.set_facecolor("#ffffff")
-    ax.set_facecolor("#f8fafc")
+    rows_html = []
+    for _, row in df_cmp.iterrows():
+        loc = str(row["location"])
+        val = float(row["pred"])
+        w_pct = max(2.0, min(100.0, (val / max_val) * 100.0))
+        active = "cmp-fill-active" if loc == selected_loc else ""
+        safe_loc = html.escape(loc)
+        marker_label = f"{safe_loc} ★" if loc == selected_loc else safe_loc
+        rows_html.append(
+            f'<div class="cmp-row">'
+            f'<div class="cmp-label">{marker_label}</div>'
+            f'<div class="cmp-track">'
+            f'<div class="cmp-fill {active}" style="width:{w_pct:.1f}%"></div>'
+            f'<div class="cmp-pin" style="left:{pin_pct:.1f}%" title="Your asking price"></div>'
+            f'</div>'
+            f'<div class="cmp-val">₹{val:,.1f}L</div>'
+            f'</div>'
+        )
 
-    bars = ax.barh(df_cmp["location"], df_cmp["pred"], color=colors, height=0.58)
-    ax.axvline(asking_price, color="#ea580c", linestyle="--", linewidth=1.8, label=f"Your asking: ₹{asking_price:,.1f} L")
+    return (
+        '<div class="cmp-wrap">'
+        '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">'
+        f'<div style="font-family:Fraunces,Georgia,serif;font-size:1.18rem;font-weight:700;color:#16211D;">Same {int(total_sqft):,} sq ft · {bhk} BHK Across Bengaluru</div>'
+        f'<div style="font-family:JetBrains Mono,monospace;font-size:0.74rem;color:#C2512D;font-weight:700;">▏ VERTICAL LINE = YOUR ASKING (₹{asking_price:,.1f}L)</div>'
+        '</div>'
+        + "".join(rows_html)
+        + '<div style="font-size:0.78rem;color:#5C635D;margin-top:0.7rem;">Green bar marks your selected neighborhood. Switch neighborhoods on the left to watch every comparison update live.</div>'
+        '</div>'
+    )
 
-    for bar, val in zip(bars, df_cmp["pred"]):
-        ax.text(val + max(df_cmp["pred"].max() * 0.015, 1.5), bar.get_y() + bar.get_height() / 2, f"₹{val:,.1f} L", va="center", fontsize=8.4, color="#1e293b", fontweight="bold")
 
-    ax.set_xlim(0, max(df_cmp["pred"].max(), asking_price) * 1.18)
-    ax.set_xlabel("Estimated Fair Price (Lakhs of ₹)", fontsize=9, color="#334155")
-    ax.set_title(f"Same Property ({int(total_sqft):,} sq ft, {bhk} BHK, {bath} Bath) Across Locations", fontsize=10.2, fontweight="bold", color="#0f172a", pad=10)
-    ax.legend(loc="lower right", frameon=True, facecolor="#ffffff", edgecolor="#e2e8f0", fontsize=8.3)
-    ax.grid(axis="x", linestyle="--", alpha=0.4, color="#cbd5e1")
-    for spine in ["top", "right"]:
-        ax.spines[spine].set_visible(False)
-    plt.tight_layout()
-    return fig
+def build_negotiation_html(asking_price: float, high_bound: float, total_sqft: float) -> str:
+    scenarios = [
+        ("ASKING (0%)", 0.0, False),
+        ("−5% COUNTER", 0.05, False),
+        ("−10% COUNTER", 0.10, False),
+        ("FAIR CAP", None, True),
+    ]
+    cards = []
+    for title, disc, is_cap in scenarios:
+        if is_cap:
+            price = high_bound
+            saved = max(0.0, asking_price - price)
+            note = f"Saves ₹{saved:,.1f}L to enter fair zone" if asking_price > high_bound else "Already inside fair zone"
+            cls = "neg-card neg-card-best"
+        else:
+            price = asking_price * (1.0 - disc)
+            saved = asking_price - price
+            note = f"Saves ₹{saved:,.1f}L · ₹{(price * 100_000)/max(total_sqft,1):,.0f}/sf"
+            cls = "neg-card"
+        cards.append(
+            f'<div class="{cls}">'
+            f'<div class="neg-pct">{title}</div>'
+            f'<div class="neg-price">₹{price:,.1f} L</div>'
+            f'<div class="neg-meta">{note}</div>'
+            f'</div>'
+        )
+    return '<div class="neg-grid">' + "".join(cards) + '</div>'
 
 
 def main() -> None:
-    st.set_page_config(page_title="Fair Price Checker", page_icon="🏠", layout="wide")
-    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.set_page_config(page_title="Fair Price Checker · Bengaluru", page_icon="🏠", layout="wide")
+    st.markdown(EDITORIAL_CSS, unsafe_allow_html=True)
 
-    # Polished hero header with clear disclaimer built in
-    st.markdown(
+    # Editorial Architectural Masthead
+    render_html(
         """
-        <div class="hero-card">
-            <div class="hero-badge">Bengaluru Real Estate Estimator</div>
-            <h1 class="hero-title">🏠 Fair Price Checker</h1>
-            <p class="hero-subtitle">
-                Enter any property's details and asking price to instantly see whether it looks
-                <strong>Low</strong>, <strong>Fair</strong>, or <strong>High</strong> — complete with a cross-validation error band.
-            </p>
-            <div class="hero-disclaimer">
-                <strong>Disclaimer:</strong> Estimates are based on <strong>old Kaggle listing data</strong>
-                (<code>Bengaluru_House_Data.csv</code>), not live market sale prices or formal appraisals.
-                Building age, floor, builder reputation, metro access, and furnishings are not included.
+        <div class="masthead">
+            <div class="masthead-meta">
+                <span><span class="masthead-dot"></span>BENGALURU VALUATION DESK</span>
+                <span>12.9716° N · 77.5946° E &nbsp;|&nbsp; RIDGE REGRESSION MODEL</span>
+            </div>
+            <div class="masthead-row">
+                <h1 class="masthead-title">Fair Price <em>Checker</em></h1>
+                <p class="masthead-sub">
+                    An honest, transparent estimate for Bengaluru homes — compare any asking price against historical listing trends and cross-validation error.
+                </p>
+            </div>
+            <div class="disclaimer-strip">
+                <strong>Historical Estimate Notice:</strong> Built from old Kaggle listing data (<code>Bengaluru_House_Data.csv</code>), not live sale deeds or bank appraisals. Unmodeled factors such as builder brand, age, floor, metro distance, and furnishing can move actual prices significantly.
             </div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     if not MODEL_PATH.exists() or not METADATA_PATH.exists():
-        st.error(
-            "Trained model files were not found (`models/fair_price_model.joblib` and "
-            "`models/model_metadata.json`)."
-        )
-        st.markdown(
-            """
-            ### Setup Steps
-            1. Place `Bengaluru_House_Data.csv` in the project root folder.
-            2. Run `python train.py` (or run all cells in `fair_price_checker.ipynb`).
-            3. Refresh this page.
-            """
-        )
+        st.error("Trained model not found (`models/fair_price_model.joblib`). Run `python train.py` first.")
         st.stop()
 
     model, metadata = load_artifacts()
@@ -468,260 +769,256 @@ def main() -> None:
     train_ranges = metadata.get("train_ranges", {})
     typical_error = float(cv["mae_mean"])
 
-    # Initialize default widget state once
     default_loc = "Whitefield" if "Whitefield" in location_options else location_options[0]
     st.session_state.setdefault("input_location", default_loc)
     st.session_state.setdefault("input_sqft", 1200)
     st.session_state.setdefault("input_bhk", 2)
     st.session_state.setdefault("input_bath", 2)
-    st.session_state.setdefault("input_asking", 75.0)
-
-    # Guard against stale session value not in options
+    st.session_state.setdefault("input_asking", 68.0)
     if st.session_state["input_location"] not in location_options:
         st.session_state["input_location"] = default_loc
 
-    # One-click quick presets row for effortless exploration
-    st.markdown('<div class="section-title">Quick Examples</div>', unsafe_allow_html=True)
-    p1, p2, p3 = st.columns(3)
-    with p1:
+    # One-click sample chips
+    render_html('<div class="eyebrow">Try a sample listing</div>')
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
         st.button(
-            "🏢 2 BHK · Whitefield · ₹68 L",
+            "Whitefield · 2 BHK · ₹68L",
             on_click=apply_preset,
             args=("Whitefield" if "Whitefield" in location_options else default_loc, 1200, 2, 2, 68.0),
             width="stretch",
         )
-    with p2:
+    with c2:
         st.button(
-            "🏡 3 BHK · Indira Nagar · ₹210 L",
+            "Indira Nagar · 3 BHK · ₹215L",
             on_click=apply_preset,
-            args=("Indira Nagar" if "Indira Nagar" in location_options else default_loc, 1900, 3, 3, 210.0),
+            args=("Indira Nagar" if "Indira Nagar" in location_options else default_loc, 1900, 3, 3, 215.0),
             width="stretch",
         )
-    with p3:
+    with c3:
         st.button(
-            "✨ 2 BHK · Electronic City · ₹45 L",
+            "Electronic City · 2 BHK · ₹42L",
             on_click=apply_preset,
-            args=("Electronic City" if "Electronic City" in location_options else default_loc, 1050, 2, 2, 45.0),
+            args=("Electronic City" if "Electronic City" in location_options else default_loc, 1050, 2, 2, 42.0),
+            width="stretch",
+        )
+    with c4:
+        st.button(
+            "Malleshwaram · 3 BHK · ₹310L",
+            on_click=apply_preset,
+            args=("Malleshwaram" if "Malleshwaram" in location_options else default_loc, 1800, 3, 3, 310.0),
             width="stretch",
         )
 
     st.write("")
 
-    # Main 2-column dashboard: inputs left, instant live verdict right
-    left_col, right_col = st.columns([1.0, 1.48], gap="large")
+    left_col, right_col = st.columns([0.96, 1.54], gap="large")
 
     with left_col:
         with st.container(border=True):
-            st.markdown("### 📝 Property Details")
-            st.markdown('<div class="subtle-note">Adjust any value — results update instantly.</div>', unsafe_allow_html=True)
-
+            render_html('<div class="eyebrow">01 · Property Profile</div>')
             location = st.selectbox(
-                "Neighborhood / Location",
+                "Neighborhood",
                 options=location_options,
                 key="input_location",
-                help="Locations with fewer than 10 training listings are grouped into 'Other'.",
+                help="Areas with fewer than 10 training listings are grouped as 'Other'.",
             )
-
             total_sqft = st.number_input(
-                "Total Area (sq ft)",
+                "Built-up Area (sq ft)",
                 min_value=200,
                 max_value=20000,
                 step=50,
                 key="input_sqft",
             )
-
-            c_bhk, c_bath = st.columns(2)
-            with c_bhk:
-                bhk = st.number_input(
-                    "BHK (Bedrooms)",
-                    min_value=1,
-                    max_value=12,
-                    step=1,
-                    key="input_bhk",
-                )
-            with c_bath:
-                bath = st.number_input(
-                    "Bathrooms",
-                    min_value=1,
-                    max_value=12,
-                    step=1,
-                    key="input_bath",
-                )
-
-            sqft_per_bhk = total_sqft / max(bhk, 1)
-            pill_cls = "pill-good" if 300 <= sqft_per_bhk <= 3000 else "pill-warn"
-            bath_cls = "pill-good" if bath <= bhk + 2 else "pill-warn"
-            st.markdown(
-                f'<span class="info-pill {pill_cls}">📐 {sqft_per_bhk:,.0f} sq ft / BHK</span>'
-                f'<span class="info-pill {bath_cls}">🚿 {bath / max(bhk, 1):.1f} bath / BHK</span>',
-                unsafe_allow_html=True,
-            )
-
-            st.divider()
+            b1, b2 = st.columns(2)
+            with b1:
+                bhk = st.number_input("BHK", min_value=1, max_value=12, step=1, key="input_bhk")
+            with b2:
+                bath = st.number_input("Bathrooms", min_value=1, max_value=12, step=1, key="input_bath")
 
             asking_price = st.number_input(
-                "Seller's Asking Price (Lakhs of ₹)",
+                "Asking Price (Lakhs of ₹)",
                 min_value=5.0,
                 max_value=5000.0,
                 step=2.5,
                 key="input_asking",
                 help="1 Crore = 100 Lakhs.",
             )
-            st.caption(f"Asking price equals **{format_crore_sub(asking_price)}** · ₹{(asking_price * 100_000) / max(total_sqft, 1):,.0f} / sq ft")
 
-    # Compute live prediction immediately
+            sqft_per_bhk = total_sqft / max(bhk, 1)
+            bath_ratio = bath / max(bhk, 1)
+            sp_cls = "bp-good" if 300 <= sqft_per_bhk <= 3000 else "bp-warn"
+            br_cls = "bp-good" if bath <= bhk + 2 else "bp-warn"
+            ask_pps = (asking_price * 100_000.0) / max(total_sqft, 1)
+
+            render_html(
+                f"""
+                <div class="blueprint-card">
+                    <div class="bp-row">
+                        <div class="bp-loc">{html.escape(location)}</div>
+                        <div style="font-size:0.7rem;color:rgba(245,239,230,0.65);">{format_crore_text(asking_price)}</div>
+                    </div>
+                    <div class="bp-grid">
+                        <div>
+                            <div class="bp-k">AREA / BHK</div>
+                            <div class="bp-v {sp_cls}">{sqft_per_bhk:,.0f} sf</div>
+                        </div>
+                        <div>
+                            <div class="bp-k">BATH / BHK</div>
+                            <div class="bp-v {br_cls}">{bath_ratio:.1f}x</div>
+                        </div>
+                        <div>
+                            <div class="bp-k">ASK / SQ FT</div>
+                            <div class="bp-v">₹{ask_pps:,.0f}</div>
+                        </div>
+                    </div>
+                </div>
+                """
+            )
+
+    # Run model prediction live
     predicted_raw = predict_single(model, location, float(total_sqft), float(bhk), float(bath))
     predicted_price = max(0.0, predicted_raw)
     low_bound = max(0.0, predicted_price - typical_error)
     high_bound = predicted_price + typical_error
-
     diff_lakhs = asking_price - predicted_price
     diff_pct = (diff_lakhs / predicted_price * 100.0) if predicted_price > 0 else 0.0
     est_pps = (predicted_price * 100_000.0) / max(total_sqft, 1)
 
     if asking_price < low_bound:
-        verdict_cls = "verdict-low"
-        verdict_tag = "🟢 Looks Low"
-        verdict_title = f"Below Estimated Fair Range ({diff_pct:+.1f}%)"
-        verdict_msg = (
-            f"The asking price is <strong>₹{abs(diff_lakhs):,.1f} L lower</strong> than our estimate "
-            f"(₹{predicted_price:,.1f} L). Check property condition, legal approvals, and exact micro-location."
+        stamp_cls, stamp_main, stamp_sub = "stamp-low", "LOOKS LOW", f"{diff_pct:+.1f}% vs est."
+        verdict_line = (
+            f"The seller is asking <strong>₹{abs(diff_lakhs):,.1f} lakhs below</strong> our estimated fair value. "
+            "Could be a strong value — verify documents, building condition, and exact street before moving fast."
         )
     elif asking_price > high_bound:
-        verdict_cls = "verdict-high"
-        verdict_tag = "🔴 Looks High"
-        verdict_title = f"Above Estimated Fair Range ({diff_pct:+.1f}%)"
-        verdict_msg = (
-            f"The asking price is <strong>₹{abs(diff_lakhs):,.1f} L higher</strong> than our estimate "
-            f"(₹{predicted_price:,.1f} L). Consider negotiating toward ₹{low_bound:,.0f}–₹{high_bound:,.0f} L, "
-            "unless premium features justify it."
+        stamp_cls, stamp_main, stamp_sub = "stamp-high", "LOOKS HIGH", f"{diff_pct:+.1f}% vs est."
+        verdict_line = (
+            f"The seller is asking <strong>₹{abs(diff_lakhs):,.1f} lakhs above</strong> our estimated fair value. "
+            f"Expect room to negotiate toward <strong>₹{low_bound:,.0f}–₹{high_bound:,.0f} L</strong> unless premium unmodeled upgrades apply."
         )
     else:
-        verdict_cls = "verdict-fair"
-        verdict_tag = "🔵 Looks Fair"
-        verdict_title = f"Within Typical Fair Range ({diff_pct:+.1f}%)"
-        verdict_msg = (
-            f"The asking price sits inside the model's typical error range "
-            f"(<strong>₹{low_bound:,.1f}–₹{high_bound:,.1f} L</strong>, based on 5-fold CV MAE of ±₹{typical_error:,.1f} L)."
+        stamp_cls, stamp_main, stamp_sub = "stamp-fair", "LOOKS FAIR", f"{diff_pct:+.1f}% vs est."
+        verdict_line = (
+            f"The asking price falls squarely inside the typical cross-validation band "
+            f"(<strong>₹{low_bound:,.1f}–₹{high_bound:,.1f} L</strong>) around our central estimate."
         )
 
     with right_col:
-        # Big verdict banner
-        st.markdown(
+        svg_gauge = build_svg_gauge(predicted_price, asking_price, low_bound, high_bound)
+        render_html(
             f"""
-            <div class="verdict-card {verdict_cls}">
-                <div class="verdict-tag">{verdict_tag}</div>
-                <div class="verdict-heading">{verdict_title}</div>
-                <p class="verdict-body">{verdict_msg}</p>
+            <div class="certificate">
+                <div class="certificate-top">
+                    <div>
+                        <div class="cert-kicker">02 · Estimated Fair Value · {html.escape(location)}</div>
+                        <div class="cert-hero-price">₹{predicted_price:,.1f} <span style="font-size:1.45rem;font-weight:500;color:#5C635D;">Lakhs</span></div>
+                        <div class="cert-hero-sub">{format_crore_text(predicted_price)} &nbsp;·&nbsp; ₹{est_pps:,.0f} / sq ft derived</div>
+                    </div>
+                    <div class="stamp {stamp_cls}">
+                        <span class="stamp-main">{stamp_main}</span>
+                        <span class="stamp-sub">{stamp_sub}</span>
+                    </div>
+                </div>
+                <p class="cert-verdict-line">{verdict_line}</p>
+                {svg_gauge}
+                <div class="cert-stats">
+                    <div>
+                        <div class="cert-stat-label">Typical Fair Band</div>
+                        <div class="cert-stat-val">₹{low_bound:,.0f}–₹{high_bound:,.0f}L</div>
+                        <div class="cert-stat-note">± ₹{typical_error:,.1f}L (5-fold CV MAE)</div>
+                    </div>
+                    <div>
+                        <div class="cert-stat-label">Asking − Estimate</div>
+                        <div class="cert-stat-val">{diff_lakhs:+,.1f} L</div>
+                        <div class="cert-stat-note">{diff_pct:+.1f}% difference</div>
+                    </div>
+                    <div>
+                        <div class="cert-stat-label">Model Confidence</div>
+                        <div class="cert-stat-val">R² {test_m['r2']:.2f}</div>
+                        <div class="cert-stat-note">Untouched test set ({metadata['test_rows']:,} rows)</div>
+                    </div>
+                </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
 
-        # Three clean KPI cards
-        st.markdown(
-            f"""
-            <div class="kpi-grid">
-                <div class="kpi-card">
-                    <div class="kpi-label">Predicted Fair Price</div>
-                    <div class="kpi-value">{format_lakhs_short(predicted_price)}</div>
-                    <div class="kpi-sub">{format_crore_sub(predicted_price)}</div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-label">Typical Error Range</div>
-                    <div class="kpi-value">₹{low_bound:,.0f}–₹{high_bound:,.0f} L</div>
-                    <div class="kpi-sub">± ₹{typical_error:,.1f} L (5-fold CV MAE)</div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-label">Est. Price / sq ft</div>
-                    <div class="kpi-value">₹{est_pps:,.0f}</div>
-                    <div class="kpi-sub">Derived from prediction</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        # Range gauge chart card
-        with st.container(border=True):
-            fig_gauge = build_gauge_chart(predicted_price, asking_price, low_bound, high_bound)
-            st.pyplot(fig_gauge)
-            plt.close(fig_gauge)
-
-        # Contextual sanity warnings (shown cleanly only when relevant)
+        # Clean contextual alerts only when input leaves training domain
         if predicted_raw < 0:
-            st.info(
-                "The raw linear prediction was negative for this unusual input combination "
-                "and was floored at ₹0 Lakhs for display."
-            )
+            st.info("Raw linear output was negative for this extreme combination and was floored at ₹0 L.")
         if sqft_per_bhk < 300 or sqft_per_bhk > 3000:
-            st.warning(
-                f"Area per bedroom ({sqft_per_bhk:,.0f} sq ft/BHK) is outside the residential training scope "
-                "(300–3,000 sq ft/BHK). Treat this estimate cautiously."
-            )
+            st.warning(f"Area per BHK ({sqft_per_bhk:,.0f} sf) is outside the 300–3,000 sf/BHK residential training scope.")
         if total_sqft < 300 or total_sqft > 10_000:
-            st.warning(
-                f"Total area ({total_sqft:,.0f} sq ft) is outside the residential training scope "
-                "(300–10,000 sq ft). Linear models extrapolate poorly at extremes."
-            )
+            st.warning(f"Total area ({total_sqft:,.0f} sf) is outside the 300–10,000 sf training scope; linear extrapolation is risky.")
         if bath > bhk + 2:
-            st.warning(
-                f"Bathrooms ({bath}) are far above BHK ({bhk}). Such layouts were excluded from training."
-            )
+            st.warning(f"Bathrooms ({bath}) exceed BHK + 2; such layouts were excluded from training.")
         sqft_range = train_ranges.get("total_sqft", {})
         if sqft_range and 300 <= total_sqft <= 10_000 and (
             total_sqft < sqft_range.get("p01", 0) or total_sqft > sqft_range.get("p99", 1e9)
         ):
             st.info(
-                f"Heads up: {total_sqft:,.0f} sq ft is outside the typical 1st–99th percentile range "
-                f"({sqft_range['p01']:,.0f}–{sqft_range['p99']:,.0f} sq ft) in the training data."
+                f"{total_sqft:,.0f} sq ft sits outside the typical 1st–99th percentile range "
+                f"({sqft_range['p01']:,.0f}–{sqft_range['p99']:,.0f} sf)."
             )
 
     st.write("")
 
-    # Interactive insights tabs below main workspace
-    tab_curve, tab_compare, tab_model = st.tabs(
-        ["📈 Price vs. Area Curve", "🗺️ Compare Locations", "🧠 Model & Accuracy"]
+    # Deep-dive tabs
+    tab_cmp, tab_curve, tab_neg, tab_model = st.tabs(
+        ["Compare Locations", "Price vs. Area", "Negotiation Guide", "Model & Honesty"]
     )
 
-    with tab_curve:
-        fig_curve = build_area_curve_chart(
-            model, location, int(bhk), int(bath), float(total_sqft), predicted_price, float(asking_price), typical_error
-        )
-        st.pyplot(fig_curve)
-        plt.close(fig_curve)
-        st.caption(
-            f"Shows how the model's estimate changes with area in **{location}** for a **{bhk} BHK, {bath} bath** home. "
-            "The shaded band marks ±1 typical cross-validation error (MAE)."
+    with tab_cmp:
+        render_html(
+            build_location_bars_html(model, location, known_locations, float(total_sqft), int(bhk), int(bath), float(asking_price))
         )
 
-    with tab_compare:
-        fig_cmp = build_location_comparison_chart(
-            model, location, known_locations, float(total_sqft), int(bhk), int(bath), float(asking_price)
-        )
-        st.pyplot(fig_cmp)
-        plt.close(fig_cmp)
-        st.caption(
-            f"Compares the estimated fair price of the **exact same {total_sqft:,} sq ft, {bhk} BHK, {bath} bath** "
-            "property across well-known Bengaluru neighborhoods (your selected area is highlighted in blue)."
-        )
+    with tab_curve:
+        with st.container(border=True):
+            fig_curve = build_area_curve_chart(
+                model, location, int(bhk), int(bath), float(total_sqft), predicted_price, float(asking_price), typical_error
+            )
+            st.pyplot(fig_curve)
+            plt.close(fig_curve)
+
+    with tab_neg:
+        render_html('<div class="eyebrow">Counter-offer math based on your asking price</div>')
+        render_html(build_negotiation_html(float(asking_price), high_bound, float(total_sqft)))
+        st.caption("Illustrative arithmetic only — actual negotiation depends on demand, seller urgency, and property specifics not captured in this dataset.")
 
     with tab_model:
-        mc1, mc2, mc3, mc4 = st.columns(4)
-        mc1.metric("Test MAE", f"₹{test_m['mae']:.2f} L", help="Average absolute error on untouched 20% test set.")
-        mc2.metric("Test RMSE", f"₹{test_m['rmse']:.2f} L", help="Penalizes larger misses more heavily.")
-        mc3.metric("Test R²", f"{test_m['r2']:.4f}", help="Share of variance explained vs. predicting mean.")
-        mc4.metric("Baseline RMSE", f"₹{metadata.get('baseline_cv_rmse', 0):.2f} L", help="Always predicting the average training price.")
-
+        render_html(
+            f"""
+            <div class="metric-row">
+                <div class="metric-tile">
+                    <div class="metric-k">Test MAE</div>
+                    <div class="metric-v">₹{test_m['mae']:.1f}L</div>
+                    <div class="metric-s">Avg error (untouched test)</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="metric-k">Test RMSE</div>
+                    <div class="metric-v">₹{test_m['rmse']:.1f}L</div>
+                    <div class="metric-s">Baseline: ₹{metadata.get('baseline_cv_rmse', 0):.1f}L</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="metric-k">Test R²</div>
+                    <div class="metric-v">{test_m['r2']:.3f}</div>
+                    <div class="metric-s">CV R²: {cv['r2_mean']:.3f} ± {cv['r2_std']:.3f}</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="metric-k">Model</div>
+                    <div class="metric-v" style="font-size:1.05rem;padding-top:0.32rem;">{html.escape(metadata['best_model_name'].split(' [')[0])}</div>
+                    <div class="metric-s">{metadata['train_rows_after_filter']:,} train rows</div>
+                </div>
+            </div>
+            """
+        )
         st.markdown(
             f"""
-            - **Selected Model:** `{metadata['best_model_name']}`
-            - **Target Transform:** `{'log1p(price)' if metadata['use_log_target'] else 'Raw price (lakhs)'}`
-            - **Training Rows:** `{metadata['train_rows_after_filter']:,}` | **Untouched Test Rows:** `{metadata['test_rows']:,}`
-            - **5-Fold CV MAE:** `₹{cv['mae_mean']:.2f} ± {cv['mae_std']:.2f} lakhs`
-            - **5-Fold CV RMSE:** `₹{cv['rmse_mean']:.2f} ± {cv['rmse_std']:.2f} lakhs`
-            - **5-Fold CV R²:** `{cv['r2_mean']:.4f} ± {cv['r2_std']:.4f}`
-            - **Leakage Guard:** `price_per_sqft` is never used as a model input feature; all preprocessing is fit strictly inside a scikit-learn `Pipeline`.
+            - **Exact winning pipeline:** `{metadata['best_model_name']}` (target transform: `{'log1p(price)' if metadata['use_log_target'] else 'Raw price in lakhs'}`)
+            - **5-Fold Cross-Validation:** MAE `₹{cv['mae_mean']:.2f} ± {cv['mae_std']:.2f} L` · RMSE `₹{cv['rmse_mean']:.2f} ± {cv['rmse_std']:.2f} L` · R² `{cv['r2_mean']:.4f} ± {cv['r2_std']:.4f}`
+            - **Leak-free design:** `price_per_sqft` is never used as a model input feature; imputation, rare-location grouping (`{len(known_locations)}` areas kept), `log1p_sqft` engineering, encoding, and scaling run strictly inside a scikit-learn `Pipeline`.
+            - **Honest limitations:** With only 4 inputs, ~{(1 - test_m['r2']) * 100:.0f}% of price variance remains unexplained (missing building age, builder reputation, floor, metro proximity, parking, furnishing, and sale year).
             """
         )
 
