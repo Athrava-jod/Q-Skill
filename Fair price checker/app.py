@@ -407,7 +407,7 @@ def build_location_comparison_chart(
     ax.axvline(asking_price, color="#ea580c", linestyle="--", linewidth=1.8, label=f"Your asking: ₹{asking_price:,.1f} L")
 
     for bar, val in zip(bars, df_cmp["pred"]):
-        ax.text(val + max(df_cmp["pred"].max() * 0.015, 1.5), bar.get_y() + bar.get_height() / 2, f"₹{val:,.1f} L", va="center", fontsize=8.4, color="#1e293b", fontweight="semibold")
+        ax.text(val + max(df_cmp["pred"].max() * 0.015, 1.5), bar.get_y() + bar.get_height() / 2, f"₹{val:,.1f} L", va="center", fontsize=8.4, color="#1e293b", fontweight="bold")
 
     ax.set_xlim(0, max(df_cmp["pred"].max(), asking_price) * 1.18)
     ax.set_xlabel("Estimated Fair Price (Lakhs of ₹)", fontsize=9, color="#334155")
